@@ -11,6 +11,7 @@
         </p>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <a-button size="middle" :loading="checkingHealth" @click="runHealthCheck">快速体检</a-button>
         <a-button size="middle" @click="router.push('/wall')">只读大屏</a-button>
         <a-button size="middle" @click="store.setPauseRefresh(!store.pauseRefresh)">
           {{ store.pauseRefresh ? '恢复刷新' : '暂停' }}
@@ -48,6 +49,17 @@
         <div class="stat-value tabular-nums">{{ memPercent.toFixed(1) }}%</div>
         <a-progress :percent="Math.min(100, Math.max(0, memPercent))" :show-info="false" size="small" />
         <div class="stat-hint">运行时长 {{ uptimeHuman }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">
+          <span>路由体检健康分</span>
+          <span>{{ healthAbnormal > 0 ? `异常 ${healthAbnormal} 项` : '状态良好' }}</span>
+        </div>
+        <div class="stat-value tabular-nums" :style="{ color: healthScore >= 0 && healthScore < 80 ? '#d97706' : '#16a34a' }">
+          {{ healthScore >= 0 ? `${healthScore} / 100` : '未体检' }}
+        </div>
+        <a-progress :percent="Math.max(0, Math.min(100, healthScore))" :show-info="false" size="small" />
+        <div class="stat-hint">点击右上角「快速体检」实时刷新评分</div>
       </div>
       <div class="stat-card">
         <div class="stat-label"><span>在线终端</span><span>{{ store.activeRouter?.mode === 'agent' ? 'Agent 上报' : '直连实时' }}</span></div>
@@ -167,6 +179,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { api, formatBytes, formatRate } from '@/api/client'
 import { useAppStore } from '@/stores/app'
@@ -176,6 +189,7 @@ const store = useAppStore()
 const router = useRouter()
 
 const loading = ref(false)
+const checkingHealth = ref(false)
 const overview = ref<any>(null)
 let timer: number | null = null
 let sse: EventSource | null = null
@@ -191,6 +205,20 @@ async function loadData() {
     loading.value = false
   }
 }
+
+async function runHealthCheck() {
+  if (!store.activeRouterId) return
+  checkingHealth.value = true
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`)
+    message.success('已发起路由体检，约 30 秒后出分')
+  } finally {
+    checkingHealth.value = false
+  }
+}
+
+const healthScore = computed(() => Number(overview.value?.health_score?.score ?? -1))
+const healthAbnormal = computed(() => Number(overview.value?.health_score?.abnormal_count ?? 0))
 
 function startPolling() {
   stopPolling()

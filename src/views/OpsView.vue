@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">系统与运维</h1>
-        <p class="page-desc">9 类路由器日志、系统与内核参数、高级服务（FTP/Samba/SNMP）、计划任务、定时分流同步、操作审计与命令白名单</p>
+        <p class="page-desc">日志查询、系统与内核、高级服务、工具箱（体检/测速/重拨/开关）、硬件规格、计划任务与审计</p>
       </div>
       <a-button type="primary" :loading="loading" @click="loadTab">刷新</a-button>
     </div>
@@ -12,6 +12,8 @@
       <a-tabs v-model:activeKey="tab" @change="loadTab">
         <a-tab-pane key="logs" tab="日志" />
         <a-tab-pane key="system" tab="系统与内核" />
+        <a-tab-pane key="toolbox" tab="工具箱与开关" />
+        <a-tab-pane key="hardware" tab="硬件与消息中心" />
         <a-tab-pane key="services" tab="高级服务" />
         <a-tab-pane key="schedules" tab="计划任务" />
         <a-tab-pane key="sync" tab="定时分流同步" />
@@ -48,6 +50,63 @@
           <a-descriptions-item label="外网 Web 访问">{{ remote.web_wan ? '允许' : '禁止' }}</a-descriptions-item>
           <a-descriptions-item label="BBR">{{ kernel.bbr ? '已开启' : '未开启' }}</a-descriptions-item>
         </a-descriptions>
+      </template>
+
+      <!-- Toolbox: Speedtest, WAN Reconnect, Switches, Health Check -->
+      <template v-else-if="tab === 'toolbox'">
+        <div style="display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-bottom: 16px">
+          <div class="stat-card">
+            <div class="panel-title"><span>线路测速 (Speedtest)</span></div>
+            <a-space style="margin-bottom: 10px">
+              <a-input v-model:value="speedWan" size="small" style="width: 120px" placeholder="wan1,wan2" />
+              <a-button type="primary" size="small" :loading="acting === 'speedtest'" @click="runSpeedtest">发起测速</a-button>
+            </a-space>
+            <pre style="background: var(--app-surface-2); padding: 10px; border-radius: 8px; font-size: 12px; max-height: 180px; overflow: auto">{{ JSON.stringify(speedtestData, null, 2) }}</pre>
+          </div>
+
+          <div class="stat-card">
+            <div class="panel-title"><span>线路重拨与路由体检</span></div>
+            <a-space wrap>
+              <a-button :loading="acting === 'reconnect'" @click="runReconnect">重拨 WAN1 (PPPoE)</a-button>
+              <a-button :loading="acting === 'syscheck'" @click="runSyscheck">发起快速体检</a-button>
+            </a-space>
+            <div style="margin-top: 10px; font-size: 12px; color: var(--app-muted)">
+              健康分：{{ healthInfo.score >= 0 ? `${healthInfo.score} / 100` : '未体检' }} · 异常项：{{ healthInfo.abnormal_count ?? 0 }}
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="panel-title"><span>全局开关（UPnP / ARP 防护 / 智能流控）</span></div>
+          <a-space size="large" wrap>
+            <div>
+              <span style="margin-right: 8px">UPnP 自动端口映射：</span>
+              <a-switch :checked="switches.upnp_enabled" :loading="acting === 'upnp'" @change="(v: any) => toggleSwitch('upnp', Boolean(v))" />
+            </div>
+            <div>
+              <span style="margin-right: 8px">ARP 防蹭网 / 绑定过滤：</span>
+              <a-switch :checked="switches.arp_filter_enabled" :loading="acting === 'arp_filter'" @change="(v: any) => toggleSwitch('arp_filter', Boolean(v))" />
+            </div>
+            <div>
+              <span style="margin-right: 8px">智能流控：</span>
+              <a-switch :checked="switches.stream_control_enabled" :loading="acting === 'stream_control'" @change="(v: any) => toggleSwitch('stream_control', Boolean(v))" />
+            </div>
+          </a-space>
+        </div>
+      </template>
+
+      <!-- Hardware, Disks & Message Center -->
+      <template v-else-if="tab === 'hardware'">
+        <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
+          <a-descriptions-item label="防火墙状态">{{ JSON.stringify(hardwareInfo.firewall || {}) }}</a-descriptions-item>
+          <a-descriptions-item label="VRRP / 看门狗">
+            VRRP: {{ hardwareInfo.vrrp?.enabled ? '开启' : '关闭' }} · 看门狗: {{ hardwareInfo.watchdog?.enabled ? '开启' : '关闭' }}
+          </a-descriptions-item>
+        </a-descriptions>
+        <h4 style="margin: 8px 0">消息中心</h4>
+        <pre style="background: var(--app-surface-2); padding: 10px; border-radius: 8px; font-size: 12px; max-height: 220px; overflow: auto">{{ JSON.stringify(eventsInfo.messages, null, 2) }}</pre>
+        <h4 style="margin: 12px 0 8px">硬件与磁盘</h4>
+        <pre style="background: var(--app-surface-2); padding: 10px; border-radius: 8px; font-size: 12px; max-height: 220px; overflow: auto">{{ JSON.stringify({ hardware: hardwareInfo.hardware, disks: hardwareInfo.disks }, null, 2) }}</pre>
       </template>
 
       <!-- Advanced Services -->
@@ -109,8 +168,10 @@ import { useAppStore } from '@/stores/app'
 const store = useAppStore()
 const tab = ref('logs')
 const loading = ref(false)
+const acting = ref('')
 const logType = ref('notice')
 const logFilter = ref('')
+const speedWan = ref('wan1')
 
 const logs = ref<any[]>([])
 const sysBasic = ref<any>({})
@@ -124,6 +185,11 @@ const schedules = ref<any[]>([])
 const syncStatus = ref<any>({})
 const auditRows = ref<any[]>([])
 const commands = ref<any>({ read: [], write: [] })
+const speedtestData = ref<any>({})
+const healthInfo = ref<any>({})
+const switches = ref<any>({ upnp_enabled: false, arp_filter_enabled: false, stream_control_enabled: false })
+const hardwareInfo = ref<any>({})
+const eventsInfo = ref<any>({})
 
 const logCols = [
   { title: '时间', customRender: ({ record }: any) => formatLogTime(record), width: 180 },
@@ -177,6 +243,22 @@ async function loadTab() {
       ntp.value = n || {}
       remote.value = r || {}
       kernel.value = k || {}
+    } else if (tab.value === 'toolbox' && rid) {
+      const [sp, hl, sw] = await Promise.all([
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/health-score`, undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/switches`, undefined, true).catch(() => ({})),
+      ])
+      speedtestData.value = sp || {}
+      healthInfo.value = hl || {}
+      switches.value = sw || {}
+    } else if (tab.value === 'hardware' && rid) {
+      const [hw, ev] = await Promise.all([
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/hardware`, undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/events`, undefined, true).catch(() => ({})),
+      ])
+      hardwareInfo.value = hw || {}
+      eventsInfo.value = ev || {}
     } else if (tab.value === 'services' && rid) {
       const [f, s, sn] = await Promise.all([
         api.v4Get(rid, '/advanced/ftp', undefined, true).catch(() => ({})),
@@ -200,6 +282,47 @@ async function loadTab() {
     }
   } finally {
     loading.value = false
+  }
+}
+
+async function runSpeedtest() {
+  acting.value = 'speedtest'
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/speedtest`, { interface: speedWan.value || 'wan1' })
+    message.success('已发起线路测速，稍后点击刷新查看结果')
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function runReconnect() {
+  acting.value = 'reconnect'
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/wan/reconnect`, { interface_id: 1 })
+    message.success('已提交 WAN1 重拨请求')
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function runSyscheck() {
+  acting.value = 'syscheck'
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`)
+    message.success('已发起快速体检')
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function toggleSwitch(target: string, enabled: boolean) {
+  acting.value = target
+  try {
+    await api.put(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/switches`, { target, enabled })
+    message.success('开关状态已更新')
+    await loadTab()
+  } finally {
+    acting.value = ''
   }
 }
 
