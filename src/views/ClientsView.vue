@@ -93,6 +93,13 @@
               <a-button
                 v-if="record.mac"
                 size="small"
+                @click="saveToWol(record)"
+              >
+                加 WOL
+              </a-button>
+              <a-button
+                v-if="record.mac"
+                size="small"
                 danger
                 @click="openBlockModal(record)"
               >
@@ -344,7 +351,7 @@ function openWolModal() {
 }
 
 async function sendWol(mac: string) {
-  await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/wol`, { mac })
+  await api.post('/api/v1/wol/wake', { mac, router_id: store.activeRouterId })
   message.success(`已向 ${mac} 发送 WOL 唤醒魔术包`)
 }
 
@@ -355,6 +362,17 @@ async function submitWol() {
   }
   await sendWol(wolMac.value.trim())
   wolModal.value = false
+}
+
+async function saveToWol(rec: any) {
+  const name = rec.comment || rec.hostname || rec.termname || rec.ip_addr || rec.mac
+  await api.post('/api/v1/wol/devices', {
+    name,
+    mac: rec.mac,
+    router_name: store.activeRouterId,
+    comment: rec.ip_addr || '',
+  })
+  message.success(`已将 ${name} (${rec.mac}) 加入 WOL 常用开机名录`)
 }
 
 watch(() => store.activeRouterId, loadTab)

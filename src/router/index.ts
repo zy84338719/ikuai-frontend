@@ -21,6 +21,7 @@ const router = createRouter({
         { path: 'routing', name: 'routing', component: () => import('@/views/RoutingView.vue'), meta: { title: '路由与策略' } },
         { path: 'access', name: 'access', component: () => import('@/views/AccessView.vue'), meta: { title: '接入服务' } },
         { path: 'ops', name: 'ops', component: () => import('@/views/OpsView.vue'), meta: { title: '系统与运维' } },
+        { path: 'wol', name: 'wol', component: () => import('@/views/WolView.vue'), meta: { title: '远程开机 WOL' } },
         { path: 'agents', name: 'agents', component: () => import('@/views/AgentsView.vue'), meta: { title: '跨网 Agent' } },
         { path: 'nas', name: 'nas', component: () => import('@/views/NasView.vue'), meta: { title: 'NAS 联动' } },
         { path: 'assistant', name: 'assistant', component: () => import('@/views/AssistantView.vue'), meta: { title: 'AI 助手' } },
