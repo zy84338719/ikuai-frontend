@@ -54,6 +54,7 @@
           <a-menu-item key="ops"><ToolOutlined /><span>系统与运维</span></a-menu-item>
           <a-menu-item key="wol"><PoweroffOutlined /><span>远程开机 WOL</span></a-menu-item>
           <a-menu-item key="portal"><AuditOutlined /><span>端口台账与公告</span></a-menu-item>
+          <a-menu-item key="docker"><ContainerOutlined /><span>Docker 容器</span></a-menu-item>
           <a-menu-item key="agents"><CloudSyncOutlined /><span>跨网 Agent</span></a-menu-item>
           <a-menu-item key="nas"><DatabaseOutlined /><span>NAS 联动</span></a-menu-item>
           <a-menu-item key="wall"><FundOutlined /><span>只读大屏</span></a-menu-item>
@@ -143,6 +144,7 @@ import {
   AuditOutlined,
   BulbOutlined,
   CloudSyncOutlined,
+  ContainerOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   FundOutlined,
@@ -179,6 +181,7 @@ const routeMap: Record<string, string> = {
   ops: '/ops',
   wol: '/wol',
   portal: '/portal',
+  docker: '/docker',
   agents: '/agents',
   nas: '/nas',
   wall: '/wall',
