@@ -1,0 +1,230 @@
+<template>
+  <div>
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">安全与流控</h1>
+        <p class="page-desc">ACL、MAC 过滤、应用过滤、域名黑名单、连接数限制、终端标注与带宽限速</p>
+      </div>
+      <a-space>
+        <a-input-search v-model:value="keyword" placeholder="筛选规则" style="width: 220px" allow-clear />
+        <a-button @click="loadRules">刷新</a-button>
+        <a-button type="primary" @click="openAdd">新增规则</a-button>
+      </a-space>
+    </div>
+
+    <div class="panel-card">
+      <a-tabs v-model:activeKey="tab" @change="loadRules">
+        <a-tab-pane v-for="t in tabs" :key="t.key" :tab="t.label" />
+      </a-tabs>
+
+      <div v-if="tab === 'mac'" style="margin-bottom: 12px; display: flex; align-items: center; gap: 12px">
+        <span>过滤模式：</span>
+        <a-radio-group :value="macMode" button-style="solid" size="small" @change="onMacModeChange">
+          <a-radio-button value="0">黑名单模式</a-radio-button>
+          <a-radio-button value="1">白名单模式</a-radio-button>
+        </a-radio-group>
+      </div>
+
+      <a-table :dataSource="filteredRows" :columns="cols" row-key="id" size="small" :pagination="{ pageSize: 12 }">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'enabled'">
+            <a-switch
+              :checked="record.enabled === 'yes' || record.enabled === true"
+              size="small"
+              @change="(v: any) => toggleRule(record, Boolean(v))"
+            />
+          </template>
+          <template v-else-if="column.key === 'action'">
+            <a-popconfirm title="确认删除该规则？" @confirm="deleteRule(record.id)">
+              <a-button size="small" danger>删除</a-button>
+            </a-popconfirm>
+          </template>
+        </template>
+      </a-table>
+    </div>
+
+    <a-modal v-model:open="modal" :title="`新增${currentLabel}规则`" @ok="saveRule">
+      <a-form layout="vertical">
+        <a-form-item label="名称 / 标签" required>
+          <a-input v-model:value="form.tagname" />
+        </a-form-item>
+        <a-form-item :label="targetLabel" required>
+          <a-input v-model:value="form.target" :placeholder="targetPlaceholder" />
+        </a-form-item>
+        <a-form-item v-if="tab === 'peerconn'" label="最大连接数">
+          <a-input-number v-model:value="form.conn_num" :min="1" style="width: 100%" />
+        </a-form-item>
+        <a-form-item v-if="tab === 'qos-ip' || tab === 'qos-mac'" label="上行限速 (KB/s)">
+          <a-input-number v-model:value="form.upload" :min="0" style="width: 100%" />
+        </a-form-item>
+        <a-form-item v-if="tab === 'acl'" label="动作">
+          <a-select v-model:value="form.action">
+            <a-select-option value="drop">拒绝 (drop)</a-select-option>
+            <a-select-option value="accept">允许 (accept)</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="备注">
+          <a-input v-model:value="form.comment" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
+import { api } from '@/api/client'
+import { useAppStore } from '@/stores/app'
+
+const store = useAppStore()
+const tab = ref('acl')
+const keyword = ref('')
+const rows = ref<any[]>([])
+const macMode = ref('0')
+const modal = ref(false)
+
+const form = reactive({
+  tagname: '',
+  target: '',
+  conn_num: 200,
+  upload: 5000,
+  action: 'drop',
+  comment: '',
+})
+
+const tabs = [
+  { key: 'acl', label: 'ACL', path: '/security/acl-rules' },
+  { key: 'mac', label: 'MAC 过滤', path: '/security/mac-rules' },
+  { key: 'l7', label: '应用过滤', path: '/security/l7-rules' },
+  { key: 'domain', label: '域名黑名单', path: '/security/domain-blacklist-rules' },
+  { key: 'peerconn', label: '连接数限制', path: '/security/conn-limit-rules' },
+  { key: 'terminals', label: '终端标注', path: '/security/terminals' },
+  { key: 'qos-ip', label: 'IP 限速', path: '/network/qos/ip' },
+  { key: 'qos-mac', label: 'MAC 限速', path: '/network/qos/mac' },
+]
+
+const currentLabel = computed(() => tabs.find((t) => t.key === tab.value)?.label || '')
+const currentPath = computed(() => tabs.find((t) => t.key === tab.value)?.path || '/security/acl-rules')
+
+const targetLabel = computed(() => {
+  if (tab.value === 'mac' || tab.value === 'terminals' || tab.value === 'qos-mac') return 'MAC 地址'
+  if (tab.value === 'domain') return '域名'
+  if (tab.value === 'l7') return '应用协议'
+  return '目标 IP / 网段'
+})
+
+const targetPlaceholder = computed(() => {
+  if (tab.value === 'mac' || tab.value === 'terminals' || tab.value === 'qos-mac') return 'aa:bb:cc:dd:ee:ff'
+  if (tab.value === 'domain') return 'example.com'
+  return '10.10.30.100'
+})
+
+const cols = computed(() => [
+  { title: 'ID', dataIndex: 'id', width: 70 },
+  { title: '名称', customRender: ({ record }: any) => record.tagname || record.name || '—' },
+  { title: '目标 / 规则内容', customRender: ({ record }: any) => formatTarget(record) },
+  { title: '参数 / 备注', customRender: ({ record }: any) => formatExtra(record) },
+  { title: '状态', key: 'enabled', width: 90 },
+  { title: '操作', key: 'action', width: 90 },
+])
+
+function formatTarget(r: any) {
+  if (typeof r.mac === 'string') return r.mac
+  if (r.target?.custom) return r.target.custom.join(', ')
+  if (r.src_addr?.custom) return r.src_addr.custom.join(', ')
+  if (r.domain) return r.domain
+  if (r.app_proto?.custom) return r.app_proto.custom.join(', ')
+  return r.ip_addr || r.src_addr || r.dst_addr || '—'
+}
+
+function formatExtra(r: any) {
+  const parts: string[] = []
+  if (r.action) parts.push(`动作: ${r.action}`)
+  if (r.conn_num) parts.push(`连接上限: ${r.conn_num}`)
+  if (r.upload) parts.push(`上行: ${r.upload} KB/s`)
+  if (r.comment) parts.push(r.comment)
+  return parts.join(' · ') || '—'
+}
+
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return rows.value
+  return rows.value.filter((r) => JSON.stringify(r).toLowerCase().includes(kw))
+})
+
+async function loadRules() {
+  const rid = store.activeRouterId
+  if (!rid) return
+  const [list, mode] = await Promise.all([
+    api.v4Get(rid, currentPath.value, { limit: 100 }, true).catch(() => []),
+    tab.value === 'mac' ? api.v4Get(rid, '/security/mac-mode', undefined, true).catch(() => null) : Promise.resolve(null),
+  ])
+  const arr = Array.isArray(list) ? list : Array.isArray(list?.data) ? list.data : []
+  rows.value = arr.map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
+  if (mode?.mode !== undefined) macMode.value = String(mode.mode)
+}
+
+async function onMacModeChange(e: any) {
+  const val = e?.target?.value || '0'
+  macMode.value = val
+  await api.v4Put(store.activeRouterId, '/security/mac-mode', { mode: val })
+  message.success('已切换 MAC 过滤模式')
+}
+
+function openAdd() {
+  form.tagname = ''
+  form.target = ''
+  form.comment = ''
+  modal.value = true
+}
+
+async function saveRule() {
+  const body: any = {
+    enabled: 'yes',
+    tagname: form.tagname,
+    comment: form.comment,
+  }
+  if (tab.value === 'mac' || tab.value === 'terminals') {
+    body.mac = form.target
+  } else if (tab.value === 'qos-mac' || tab.value === 'qos-ip') {
+    body.target = { custom: form.target, object: [] }
+    body.interface = 'wan1'
+    body.upload = String(form.upload)
+    body.download = '0'
+  } else if (tab.value === 'domain') {
+    body.domain = form.target
+  } else if (tab.value === 'peerconn') {
+    body.src_addr = { custom: form.target, object: [] }
+    body.conn_num = String(form.conn_num)
+  } else if (tab.value === 'acl') {
+    body.action = form.action
+    body.protocol = 'tcp+udp'
+    body.dir = 'forward'
+    body.src_addr = { custom: form.target, object: [] }
+    body.dst_addr = { custom: '', object: [] }
+    body.dst_port = { custom: '', object: [] }
+  } else {
+    body.app_proto = { custom: form.target, object: [] }
+  }
+  await api.v4Post(store.activeRouterId, currentPath.value, body)
+  message.success('已创建规则')
+  modal.value = false
+  loadRules()
+}
+
+async function toggleRule(rec: any, enabled: boolean) {
+  await api.v4Patch(store.activeRouterId, `${currentPath.value}/${rec.id}`, { enabled: enabled ? 'yes' : 'no' })
+  message.success(enabled ? '已启用' : '已停用')
+  loadRules()
+}
+
+async function deleteRule(id: any) {
+  await api.v4Delete(store.activeRouterId, `${currentPath.value}/${id}`)
+  message.success('已删除规则')
+  loadRules()
+}
+
+watch(() => store.activeRouterId, loadRules)
+onMounted(loadRules)
+</script>

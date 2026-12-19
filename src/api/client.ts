@@ -1,0 +1,176 @@
+import { message } from 'ant-design-vue'
+
+export interface ApiEnvelope<T = any> {
+  code: number
+  message: string
+  data: T
+}
+
+const API_KEY_STORAGE = 'ikuai_api_key'
+
+export function getStoredApiKey(): string {
+  return localStorage.getItem(API_KEY_STORAGE) || ''
+}
+
+export function setStoredApiKey(key: string) {
+  if (key) localStorage.setItem(API_KEY_STORAGE, key)
+  else localStorage.removeItem(API_KEY_STORAGE)
+}
+
+let currentRouterId = ''
+export function setActiveRouterHeader(id: string) {
+  currentRouterId = id
+}
+
+function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...extra,
+  }
+  const key = getStoredApiKey()
+  if (key) {
+    headers['Authorization'] = `Bearer ${key}`
+    headers['X-API-Key'] = key
+  }
+  if (currentRouterId) {
+    headers['X-Ikuai-Router'] = currentRouterId
+  }
+  return headers
+}
+
+async function request<T = any>(
+  method: string,
+  path: string,
+  opts?: { body?: any; query?: Record<string, any>; dryRun?: boolean; silent?: boolean }
+): Promise<T> {
+  let url = path
+  if (opts?.query) {
+    const sp = new URLSearchParams()
+    for (const [k, v] of Object.entries(opts.query)) {
+      if (v !== undefined && v !== null && v !== '') sp.set(k, String(v))
+    }
+    if (opts.dryRun) sp.set('dry_run', '1')
+    const qs = sp.toString()
+    if (qs) url += (url.includes('?') ? '&' : '?') + qs
+  } else if (opts?.dryRun) {
+    url += (url.includes('?') ? '&' : '?') + 'dry_run=1'
+  }
+
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    headers: buildHeaders(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined),
+  }
+  if (opts?.body !== undefined) {
+    init.body = JSON.stringify(opts.body)
+  }
+
+  const res = await fetch(url, init)
+  const json = (await res.json().catch(() => ({
+    code: res.status,
+    message: `HTTP ${res.status}`,
+    data: null,
+  }))) as ApiEnvelope<T>
+
+  if (!res.ok || json.code !== 0) {
+    const errMsg = json.message || `请求失败 (${res.status})`
+    if (!opts?.silent) {
+      message.error(errMsg)
+    }
+    const err: any = new Error(errMsg)
+    err.status = res.status
+    err.code = json.code
+    throw err
+  }
+  return json.data
+}
+
+export const api = {
+  get: <T = any>(path: string, query?: Record<string, any>, silent = false) =>
+    request<T>('GET', path, { query, silent }),
+  post: <T = any>(path: string, body?: any, opts?: { query?: Record<string, any>; dryRun?: boolean; silent?: boolean }) =>
+    request<T>('POST', path, { body, ...opts }),
+  put: <T = any>(path: string, body?: any, opts?: { query?: Record<string, any>; dryRun?: boolean; silent?: boolean }) =>
+    request<T>('PUT', path, { body, ...opts }),
+  patch: <T = any>(path: string, body?: any, opts?: { query?: Record<string, any>; silent?: boolean }) =>
+    request<T>('PATCH', path, { body, ...opts }),
+  del: <T = any>(path: string, opts?: { dryRun?: boolean; silent?: boolean }) =>
+    request<T>('DELETE', path, opts),
+  // Transparent v4 gateway (works identically for Direct and cross-network Agent routers)
+  v4Get: <T = any>(routerId: string, path: string, query?: Record<string, any>, silent = false) =>
+    request<T>('GET', `/api/v1/ikuai/${encodeURIComponent(routerId)}/v4/${path.replace(/^\/+/, '')}`, { query, silent }),
+  v4Post: <T = any>(routerId: string, path: string, body?: any, dryRun = false) =>
+    request<T>('POST', `/api/v1/ikuai/${encodeURIComponent(routerId)}/v4/${path.replace(/^\/+/, '')}`, { body, dryRun }),
+  v4Put: <T = any>(routerId: string, path: string, body?: any, dryRun = false) =>
+    request<T>('PUT', `/api/v1/ikuai/${encodeURIComponent(routerId)}/v4/${path.replace(/^\/+/, '')}`, { body, dryRun }),
+  v4Patch: <T = any>(routerId: string, path: string, body?: any) =>
+    request<T>('PATCH', `/api/v1/ikuai/${encodeURIComponent(routerId)}/v4/${path.replace(/^\/+/, '')}`, { body }),
+  v4Delete: <T = any>(routerId: string, path: string, dryRun = false) =>
+    request<T>('DELETE', `/api/v1/ikuai/${encodeURIComponent(routerId)}/v4/${path.replace(/^\/+/, '')}`, { dryRun }),
+}
+
+export async function sseChatStream(
+  payload: { session_id?: string; router_id: string; message: string },
+  onEvent: (event: string, data: any) => void,
+  signal?: AbortSignal
+) {
+  const res = await fetch('/api/v1/agent/chat', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: buildHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!res.ok || !res.body) {
+    const txt = await res.text().catch(() => '')
+    throw new Error(txt || `AI 请求失败 (${res.status})`)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    let idx = buf.indexOf('\n\n')
+    while (idx >= 0) {
+      const chunk = buf.slice(0, idx)
+      buf = buf.slice(idx + 2)
+      let ev = 'message'
+      const dataLines: string[] = []
+      for (const line of chunk.split('\n')) {
+        if (line.startsWith(':')) continue
+        if (line.startsWith('event:')) ev = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+      }
+      if (dataLines.length > 0) {
+        try {
+          onEvent(ev, JSON.parse(dataLines.join('\n')))
+        } catch {
+          onEvent(ev, dataLines.join('\n'))
+        }
+      }
+      idx = buf.indexOf('\n\n')
+    }
+  }
+}
+
+export function formatBytes(bytes: number | undefined | null): string {
+  const n = Number(bytes || 0)
+  if (!Number.isFinite(n) || n <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  let idx = 0
+  let val = n
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024
+    idx++
+  }
+  return `${val.toFixed(val >= 100 || idx === 0 ? 0 : 1)} ${units[idx]}`
+}
+
+export function formatRate(kbOrBytes: number | undefined | null, assumeKB = false): string {
+  const n = Number(kbOrBytes || 0)
+  if (!Number.isFinite(n) || n <= 0) return '0 B/s'
+  const bps = assumeKB ? n * 1024 : n
+  return `${formatBytes(bps)}/s`
+}

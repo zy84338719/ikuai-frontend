@@ -1,0 +1,121 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import { api, setActiveRouterHeader, getStoredApiKey } from '@/api/client'
+
+export interface RouterItem {
+  id: number
+  name: string
+  mode: 'direct' | 'agent'
+  agent_id: string
+  base_url: string
+  insecure: boolean
+  timeout: number
+  status: number
+  last_status: string
+  last_latency: number
+  router_version: string
+  last_seen_at: string
+  comment: string
+  has_token: boolean
+  token_masked: string
+}
+
+export const useAppStore = defineStore('app', () => {
+  const routers = ref<RouterItem[]>([])
+  const activeRouterName = ref<string>(localStorage.getItem('ikuai_active_router') || '')
+  const authEnabled = ref(false)
+  const authenticated = ref(true)
+  const darkMode = ref(localStorage.getItem('ikuai_theme') === 'dark')
+  const refreshInterval = ref<number>(Number(localStorage.getItem('ikuai_refresh_sec') || 5))
+  const pauseRefresh = ref<boolean>(localStorage.getItem('ikuai_pause') === '1')
+  const llmConfigured = ref(false)
+
+  const activeRouter = computed(() =>
+    routers.value.find((r) => r.name === activeRouterName.value) || routers.value[0] || null
+  )
+
+  const activeRouterId = computed(() => activeRouter.value?.name || '')
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', darkMode.value ? 'dark' : 'light')
+  }
+
+  function setDarkMode(val: boolean) {
+    darkMode.value = val
+    localStorage.setItem('ikuai_theme', val ? 'dark' : 'light')
+    applyTheme()
+  }
+
+  function setRefreshInterval(sec: number) {
+    refreshInterval.value = sec
+    localStorage.setItem('ikuai_refresh_sec', String(sec))
+  }
+
+  function setPauseRefresh(val: boolean) {
+    pauseRefresh.value = val
+    localStorage.setItem('ikuai_pause', val ? '1' : '0')
+  }
+
+  function setActiveRouter(name: string) {
+    activeRouterName.value = name
+    localStorage.setItem('ikuai_active_router', name)
+    setActiveRouterHeader(name)
+  }
+
+  async function checkAuth() {
+    applyTheme()
+    const st = await api.get<{ auth_enabled: boolean }>('/api/v1/auth/status', undefined, true)
+    authEnabled.value = Boolean(st?.auth_enabled)
+    if (!authEnabled.value) {
+      authenticated.value = true
+      return true
+    }
+    try {
+      await api.get('/api/v1/routers', undefined, true)
+      authenticated.value = true
+      return true
+    } catch {
+      authenticated.value = Boolean(getStoredApiKey()) && false
+      return false
+    }
+  }
+
+  async function loadRouters() {
+    const list = await api.get<RouterItem[]>('/api/v1/routers')
+    routers.value = Array.isArray(list) ? list : []
+    if (!activeRouterName.value && routers.value.length > 0) {
+      setActiveRouter(routers.value[0].name)
+    } else if (activeRouterName.value) {
+      setActiveRouterHeader(activeRouterName.value)
+    }
+  }
+
+  async function loadLLMStatus() {
+    try {
+      const cfg = await api.get<{ configured: boolean }>('/api/v1/settings/llm', undefined, true)
+      llmConfigured.value = Boolean(cfg?.configured)
+    } catch {
+      llmConfigured.value = false
+    }
+  }
+
+  return {
+    routers,
+    activeRouter,
+    activeRouterId,
+    authEnabled,
+    authenticated,
+    darkMode,
+    refreshInterval,
+    pauseRefresh,
+    llmConfigured,
+    applyTheme,
+    setDarkMode,
+    setRefreshInterval,
+    setPauseRefresh,
+    setActiveRouter,
+    checkAuth,
+    loadRouters,
+    loadLLMStatus,
+  }
+})
