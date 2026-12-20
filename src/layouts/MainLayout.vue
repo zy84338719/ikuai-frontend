@@ -97,6 +97,7 @@
             <a-button size="small" @click="router.push('/wol')">WOL</a-button>
             <a-button size="small" @click="router.push('/docker')">Docker</a-button>
             <a-button size="small" @click="router.push('/vm')">虚拟机</a-button>
+            <a-button size="small" @click="router.push('/disks')">磁盘</a-button>
             <a-button size="small" @click="router.push('/settings?tab=routers')">设置</a-button>
           </div>
           <router-view />
@@ -153,6 +154,7 @@ import {
   DesktopOutlined,
   FundOutlined,
   GlobalOutlined,
+  HddOutlined,
   LaptopOutlined,
   NodeIndexOutlined,
   PoweroffOutlined,
@@ -186,6 +188,7 @@ const navItems = [
   { key: 'portal', label: '端口台账与公告', icon: AuditOutlined },
   { key: 'docker', label: 'Docker 容器', icon: ContainerOutlined },
   { key: 'vm', label: '虚拟机', icon: DesktopOutlined },
+  { key: 'disks', label: '磁盘管理', icon: HddOutlined },
   { key: 'agents', label: '跨网 Agent', icon: CloudSyncOutlined },
   { key: 'nas', label: 'NAS 联动', icon: DatabaseOutlined },
   { key: 'wall', label: '只读大屏', icon: FundOutlined },
@@ -225,6 +228,7 @@ const routeMap: Record<string, string> = {
   portal: '/portal',
   docker: '/docker',
   vm: '/vm',
+  disks: '/disks',
   agents: '/agents',
   nas: '/nas',
   wall: '/wall',

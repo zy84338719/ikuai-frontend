@@ -25,6 +25,7 @@ const router = createRouter({
         { path: 'portal', name: 'portal', component: () => import('@/views/PortalView.vue'), meta: { title: '端口台账与公告' } },
         { path: 'docker', name: 'docker', component: () => import('@/views/DockerView.vue'), meta: { title: 'Docker 容器' } },
         { path: 'vm', name: 'vm', component: () => import('@/views/VirtualMachineView.vue'), meta: { title: '虚拟机' } },
+        { path: 'disks', name: 'disks', component: () => import('@/views/DiskManagementView.vue'), meta: { title: '磁盘管理' } },
         { path: 'agents', name: 'agents', component: () => import('@/views/AgentsView.vue'), meta: { title: '跨网 Agent' } },
         { path: 'nas', name: 'nas', component: () => import('@/views/NasView.vue'), meta: { title: 'NAS 联动' } },
         { path: 'assistant', name: 'assistant', component: () => import('@/views/AssistantView.vue'), meta: { title: 'AI 助手' } },
