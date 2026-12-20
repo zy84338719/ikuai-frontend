@@ -41,10 +41,13 @@
             <a-form-item label="OpenAI 兼容 Base URL" required>
               <a-input v-model:value="llmForm.base_url" placeholder="https://api.openai.com/v1" />
             </a-form-item>
-            <a-form-item label="模型名称" required>
+            <a-form-item label="主模型名称" required>
               <a-auto-complete v-model:value="llmForm.model" :options="modelOptions" placeholder="gpt-4o-mini / deepseek-chat">
                 <a-input />
               </a-auto-complete>
+            </a-form-item>
+            <a-form-item label="降级备用模型链（逗号分隔，可选）">
+              <a-input v-model:value="llmForm.fallback_models" placeholder="如：qwen-plus, deepseek-chat（主模型瞬时故障/限流时自动降级）" />
             </a-form-item>
             <a-form-item label="API Key">
               <a-input-password v-model:value="llmForm.api_key" placeholder="留空保留原有密钥" />
@@ -88,6 +91,7 @@
             <a-descriptions-item label="前端框架">Vue 3.5 + Vite + TypeScript + Ant Design Vue 4.2 + ECharts 6</a-descriptions-item>
             <a-descriptions-item label="后端框架">CloudWeGo Hertz + CloudWeGo Kitex + oekit + ikuai-api v1.3.5</a-descriptions-item>
             <a-descriptions-item label="跨网 Agent">CloudWeGo Kitex HTTP/2 Protobuf 双向流 + 本地 SQLite 断网缓冲 + 三档权限护栏</a-descriptions-item>
+            <a-descriptions-item label="AI 运行时">oagentkit (guardx/runtime/textx/promptx) + goagent-kernel (sideeffect/commitgate) + goagent-runtime (chat.Model 多模型降级链)</a-descriptions-item>
             <a-descriptions-item label="凭证安全">路由器 Token 与 AI Key 采用 oekit/pkg/secretx (AES-256-GCM) 加密落库</a-descriptions-item>
           </a-descriptions>
         </a-tab-pane>
@@ -139,7 +143,7 @@ const routerForm = reactive({
   comment: '',
 })
 
-const llmForm = reactive({ base_url: '', model: '', api_key: '' })
+const llmForm = reactive({ base_url: '', model: '', fallback_models: '', api_key: '' })
 const fetchingModels = ref(false)
 const modelOptions = ref<Array<{ value: string }>>([])
 
@@ -214,6 +218,7 @@ async function loadLLM() {
   if (cfg) {
     llmForm.base_url = cfg.base_url || ''
     llmForm.model = cfg.model || ''
+    llmForm.fallback_models = cfg.fallback_models || ''
     llmForm.api_key = cfg.api_key || ''
   }
 }

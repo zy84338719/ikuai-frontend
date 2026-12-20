@@ -18,7 +18,7 @@
       :width="460"
     >
       <template #extra>
-        <a-button size="small" @click="goFullPage">全屏模式</a-button>
+        <a-button size="small" @click="goFullPage">SOP 编排与全屏</a-button>
       </template>
 
       <a-alert
@@ -26,7 +26,7 @@
         type="info"
         show-icon
         message="尚未配置 AI 模型"
-        description="请先在设置中填写兼容 OpenAI 协议的地址、模型与 API Key。"
+        description="请先在设置中填写兼容 OpenAI 协议的地址、模型与可选降级链。"
         style="margin-bottom: 12px"
       >
         <template #action>
@@ -60,7 +60,8 @@
                   :color="t.status === 'running' ? 'processing' : t.ok === false ? 'red' : 'blue'"
                   style="margin: 0; font-size: 11px"
                 >
-                  🔧 {{ t.name }}
+                  🔧 {{ toolLabel(t.name) }}
+                  <span v-if="t.neutralized_injections"> · 🛡{{ t.neutralized_injections }}</span>
                 </a-tag>
               </div>
 
@@ -89,9 +90,12 @@
           />
           <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center">
             <span style="font-size: 12px; color: var(--ui-text-muted)">路由器：{{ store.activeRouterId || '未选择' }}</span>
-            <a-button type="primary" size="small" :loading="loading" :disabled="!store.llmConfigured" @click="send">
-              发送
-            </a-button>
+            <a-space>
+              <a-button v-if="loading" danger size="small" @click="stop">停止</a-button>
+              <a-button type="primary" size="small" :loading="loading" :disabled="!store.llmConfigured" @click="send">
+                发送
+              </a-button>
+            </a-space>
           </div>
         </div>
       </div>
@@ -114,6 +118,7 @@ interface ToolTrace {
   name: string
   status: string
   ok?: boolean
+  neutralized_injections?: number
   summary?: string
 }
 
@@ -122,6 +127,15 @@ interface ChatMsg {
   content: string
   tools?: ToolTrace[]
   actions?: PendingActionItem[]
+}
+
+const toolNameMap: Record<string, string> = {
+  get_overview: '读取实时总览',
+  list_online_clients: '查询在线终端',
+  list_port_mappings: '查询端口映射',
+  list_docker_containers: '查询 Docker 容器',
+  list_wol_devices: '查询 WOL 设备',
+  get_health_score: '读取体检报告',
 }
 
 const store = useAppStore()
@@ -134,6 +148,11 @@ const loading = ref(false)
 const sessionId = ref('')
 const listEl = ref<HTMLDivElement | null>(null)
 const messages = ref<ChatMsg[]>([])
+const abortCtrl = ref<AbortController | null>(null)
+
+function toolLabel(name: string) {
+  return toolNameMap[name] || name
+}
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c))
@@ -149,6 +168,14 @@ function scrollBottom() {
   })
 }
 
+function stop() {
+  if (abortCtrl.value) {
+    abortCtrl.value.abort()
+    abortCtrl.value = null
+    loading.value = false
+  }
+}
+
 async function send() {
   const text = input.value.trim()
   if (!text || loading.value) return
@@ -156,6 +183,7 @@ async function send() {
   messages.value.push({ role: 'user', content: text })
   const assistantIdx = messages.value.push({ role: 'assistant', content: '', tools: [], actions: [] }) - 1
   loading.value = true
+  abortCtrl.value = new AbortController()
   scrollBottom()
 
   try {
@@ -176,11 +204,21 @@ async function send() {
           target.tools = target.tools || []
           const existing = target.tools.find((t) => (data.id && t.id === data.id) || t.name === data.name)
           if (existing) {
-            existing.status = 'done'
-            existing.ok = Boolean(data.ok)
-            existing.summary = data.summary || ''
+            Object.assign(existing, {
+              status: 'done',
+              ok: Boolean(data.ok),
+              neutralized_injections: Number(data.neutralized_injections || 0),
+              summary: data.summary || '',
+            })
           } else {
-            target.tools.push({ id: data.id || data.name, name: data.name, status: 'done', ok: Boolean(data.ok), summary: data.summary || '' })
+            target.tools.push({
+              id: data.id || data.name,
+              name: data.name,
+              status: 'done',
+              ok: Boolean(data.ok),
+              neutralized_injections: Number(data.neutralized_injections || 0),
+              summary: data.summary || '',
+            })
           }
           scrollBottom()
         } else if (ev === 'action' && data?.id) {
@@ -190,12 +228,16 @@ async function send() {
         } else if (ev === 'error' && data?.error) {
           message.error(data.error)
         }
-      }
+      },
+      abortCtrl.value.signal
     )
   } catch (e: any) {
-    message.error(e?.message || 'AI 对话失败')
+    if (e?.name !== 'AbortError') {
+      message.error(e?.message || 'AI 对话失败')
+    }
   } finally {
     loading.value = false
+    abortCtrl.value = null
   }
 }
 

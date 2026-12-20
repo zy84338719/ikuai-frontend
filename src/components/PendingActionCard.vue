@@ -4,7 +4,11 @@
       <div class="action-card-title">
         <span>{{ local.title }}</span>
       </div>
-      <a-tag :color="statusMeta.color" style="margin: 0">{{ statusMeta.label }}</a-tag>
+      <a-space :size="4">
+        <a-tag v-if="local.retry_safety === 'safe'" color="cyan" style="margin: 0; font-size: 11px">幂等可重放</a-tag>
+        <a-tag v-else-if="local.retry_safety === 'unsafe'" color="orange" style="margin: 0; font-size: 11px">单次提交闸</a-tag>
+        <a-tag :color="statusMeta.color" style="margin: 0">{{ statusMeta.label }}</a-tag>
+      </a-space>
     </div>
 
     <div class="action-card-summary">{{ local.summary }}</div>
@@ -14,6 +18,11 @@
         <span class="action-param-k">{{ k }}</span>
         <span class="action-param-v">{{ v }}</span>
       </div>
+    </div>
+
+    <div v-if="local.idempotency_key" class="action-card-meta">
+      幂等键：<code>{{ local.idempotency_key }}</code>
+      <span v-if="local.failure_class"> · 失败分类：<code>{{ local.failure_class }}</code></span>
     </div>
 
     <div v-if="local.result" class="action-card-result">✓ {{ local.result }}</div>
@@ -30,13 +39,13 @@
         确认执行
       </a-button>
       <a-button size="small" :disabled="busy" @click="decide(false)">取消</a-button>
-      <span class="action-card-hint">15 分钟内有效 · 仅执行一次</span>
+      <span class="action-card-hint">SQLite 持久化 · 并发幂等单赢家</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 
@@ -44,20 +53,35 @@ export interface PendingActionItem {
   id: string
   session_id?: string
   router_id: string
+  resource?: string
   tool_name: string
   title: string
   summary: string
   params: Record<string, any>
+  payload_digest?: string
+  idempotency_key?: string
+  retry_safety?: string
   status: string
   result?: string
   error?: string
+  failure_class?: string
+  retryable?: boolean
   created_at: string
   expires_at: string
 }
 
 const props = defineProps<{ action: PendingActionItem }>()
+const emit = defineEmits<{ (e: 'decided', updated: PendingActionItem): void }>()
 const local = ref<PendingActionItem>({ ...props.action })
 const busy = ref(false)
+
+watch(
+  () => props.action,
+  (next) => {
+    local.value = { ...next }
+  },
+  { deep: true }
+)
 
 const isDestructive = computed(() =>
   ['block_client', 'kick_client', 'reconnect_wan'].includes(local.value.tool_name)
@@ -71,6 +95,8 @@ const statusMeta = computed(() => {
       return { label: '已取消', color: 'default' }
     case 'failed':
       return { label: '执行失败', color: 'red' }
+    case 'uncertain':
+      return { label: '结果未知待核对', color: 'volcano' }
     case 'expired':
       return { label: '已过期', color: 'orange' }
     case 'executing':
@@ -99,6 +125,7 @@ async function decide(approve: boolean) {
       { silent: true }
     )
     local.value = { ...local.value, ...updated }
+    emit('decided', local.value)
     message.success(approve ? updated.result || '操作已执行' : '已取消该操作')
   } catch (e: any) {
     local.value = {
@@ -106,6 +133,7 @@ async function decide(approve: boolean) {
       status: 'failed',
       error: e?.message || '执行失败',
     }
+    emit('decided', local.value)
     message.error(e?.message || '执行失败')
   } finally {
     busy.value = false
@@ -127,7 +155,8 @@ async function decide(approve: boolean) {
 .action-card.status-executed {
   border-color: var(--ui-success, #16a34a);
 }
-.action-card.status-failed {
+.action-card.status-failed,
+.action-card.status-uncertain {
   border-color: var(--ui-error, #dc2626);
 }
 .action-card-head {
@@ -151,7 +180,7 @@ async function decide(approve: boolean) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .action-param-chip {
   display: inline-flex;
@@ -169,6 +198,15 @@ async function decide(approve: boolean) {
 .action-param-v {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ui-text-highlighted, #111827);
+}
+.action-card-meta {
+  font-size: 11px;
+  color: var(--ui-text-muted, #6b7280);
+  margin-bottom: 6px;
+}
+.action-card-meta code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
 }
 .action-card-result {
   font-size: 12px;
