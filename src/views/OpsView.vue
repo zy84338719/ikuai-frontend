@@ -6,8 +6,15 @@
         <p class="page-desc">路由器日志查询、系统与内核、高级服务、工具箱与审计</p>
       </div>
       <div class="page-actions">
-        <a-button v-if="tab === 'logs'" size="small" @click="loadTab">刷新</a-button>
-        <a-button v-else type="primary" size="small" :loading="loading" @click="loadTab">刷新</a-button>
+        <a-button v-if="tab === 'logs'" size="small" :loading="loading" @click="loadTab">刷新</a-button>
+        <a-popconfirm
+          v-if="tab === 'logs' && store.activeRouterId"
+          :title="`确认清空当前「${currentLogLabel}」日志？`"
+          @confirm="clearCurrentLog"
+        >
+          <a-button size="small" danger>清空</a-button>
+        </a-popconfirm>
+        <a-button v-if="tab !== 'logs'" type="primary" size="small" :loading="loading" @click="loadTab">刷新</a-button>
       </div>
     </div>
 
@@ -48,13 +55,24 @@
 
     <!-- Tab 2: 系统 -->
     <div v-else-if="tab === 'system'" class="flat-table-wrap" style="padding: 16px">
-      <a-descriptions bordered size="small" :column="2">
+      <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
         <a-descriptions-item label="主机名">{{ sysBasic.hostname || sysBasic.name || '—' }}</a-descriptions-item>
         <a-descriptions-item label="系统版本">{{ sysBasic.verstring || sysBasic.verinfo?.verstring || '—' }}</a-descriptions-item>
-        <a-descriptions-item label="时区">{{ sysBasic.timezone || 'UTC+8' }}</a-descriptions-item>
+        <a-descriptions-item label="时区">{{ sysBasic.time_zone || sysBasic.timezone || 'UTC+8' }}</a-descriptions-item>
+        <a-descriptions-item label="NTP 同步">{{ sysBasic.switch_ntp ? '已启用' : '未启用' }} ({{ sysBasic.ntpserver_list || '—' }})</a-descriptions-item>
+        <a-descriptions-item label="Web 管理端口">HTTP {{ remote.http_port || '—' }} / HTTPS {{ remote.https_port || '—' }}</a-descriptions-item>
         <a-descriptions-item label="强制 HTTPS">{{ remote.force_https ? '已开启' : '未开启' }}</a-descriptions-item>
-        <a-descriptions-item label="外网 Web 访问">{{ remote.web_wan ? '允许' : '禁止' }}</a-descriptions-item>
-        <a-descriptions-item label="BBR 拥塞控制">{{ kernel.bbr ? '已开启' : '未开启' }}</a-descriptions-item>
+        <a-descriptions-item label="外网 Web 访问">{{ remote.open_wanweb || remote.web_wan ? '允许' : '禁止' }}</a-descriptions-item>
+        <a-descriptions-item label="NAT 硬件/快速转发">{{ sysBasic.fast_nat ? '已开启' : '未开启' }} · NAT: {{ sysBasic.switch_nat ? '开启' : '关闭' }}</a-descriptions-item>
+        <a-descriptions-item label="BBR 拥塞控制">{{ bbrEnabled ? '已开启' : '未开启' }}</a-descriptions-item>
+        <a-descriptions-item label="SSH / Telnet">SSH {{ remote.open_sshd ? `开启 (${remote.sshd_port || 22})` : '关闭' }} · Telnet {{ remote.open_telnetd ? '开启' : '关闭' }}</a-descriptions-item>
+      </a-descriptions>
+      <h4 style="margin: 4px 0 10px">ALG 应用层网关</h4>
+      <a-descriptions bordered size="small" :column="4">
+        <a-descriptions-item label="FTP ALG">{{ algCfg.support_ftp ? '已开启' : '未开启' }}</a-descriptions-item>
+        <a-descriptions-item label="TFTP ALG">{{ algCfg.support_tftp ? '已开启' : '未开启' }}</a-descriptions-item>
+        <a-descriptions-item label="SIP ALG">{{ algCfg.support_sip ? '已开启' : '未开启' }}</a-descriptions-item>
+        <a-descriptions-item label="H.323 ALG">{{ algCfg.support_h323 ? '已开启' : '未开启' }}</a-descriptions-item>
       </a-descriptions>
     </div>
 
@@ -118,9 +136,15 @@
     <!-- Tab 5: 高级服务 -->
     <div v-else-if="tab === 'services'" class="flat-table-wrap" style="padding: 16px">
       <a-descriptions bordered size="small" :column="3">
-        <a-descriptions-item label="FTP">{{ ftpCfg.enabled ? '已启用' : '未启用' }}</a-descriptions-item>
-        <a-descriptions-item label="Samba">{{ sambaCfg.enabled ? '已启用' : '未启用' }}</a-descriptions-item>
-        <a-descriptions-item label="SNMP">{{ snmpCfg.enabled ? `已启用 (v${snmpCfg.version || 2})` : '未启用' }}</a-descriptions-item>
+        <a-descriptions-item label="FTP">
+          {{ ftpEnabled ? `已启用 (端口 ${ftpCfg.ftp_port || 21})` : '未启用' }}
+        </a-descriptions-item>
+        <a-descriptions-item label="Samba">
+          {{ sambaEnabled ? `已启用 (${sambaCfg.workgroup || 'WORKGROUP'})` : '未启用' }}
+        </a-descriptions-item>
+        <a-descriptions-item label="SNMP">
+          {{ snmpEnabled ? `已启用 (v${snmpCfg.version || 2} · 端口 ${snmpCfg.listen_port || 161})` : '未启用' }}
+        </a-descriptions-item>
       </a-descriptions>
     </div>
 
@@ -203,6 +227,7 @@ const logTypeTabs = [
   { key: 'dhcp', label: 'DHCP' },
   { key: 'pppoe', label: 'PPPoE' },
   { key: 'web', label: 'Web 访问' },
+  { key: 'url-visits', label: 'URL 访问' },
   { key: 'ddns', label: 'DDNS' },
   { key: 'notice', label: '通知' },
   { key: 'wireless', label: '无线' },
@@ -218,6 +243,8 @@ function selectPrimary(key: string) {
   tab.value = key as any
 }
 
+const currentLogLabel = computed(() => logTypeTabs.find((x) => x.key === logType.value)?.label || logType.value)
+
 const loading = ref(false)
 const acting = ref('')
 const logType = ref('system')
@@ -226,12 +253,21 @@ const speedWan = ref('wan1')
 
 const logs = ref<any[]>([])
 const sysBasic = ref<any>({})
+const algCfg = ref<any>({})
 const ntp = ref<any>({})
 const remote = ref<any>({})
 const kernel = ref<any>({})
 const ftpCfg = ref<any>({})
 const sambaCfg = ref<any>({})
 const snmpCfg = ref<any>({})
+
+const ftpEnabled = computed(() => Boolean(ftpCfg.value?.open_ftp || ftpCfg.value?.enabled === 'yes' || ftpCfg.value?.enabled === true))
+const sambaEnabled = computed(() => Boolean(sambaCfg.value?.enabled === 'yes' || sambaCfg.value?.enabled === true || sambaCfg.value?.open_samba))
+const snmpEnabled = computed(() => Boolean(snmpCfg.value?.enabled === 'yes' || snmpCfg.value?.enabled === true || snmpCfg.value?.enable))
+const bbrEnabled = computed(() => {
+  const v = kernel.value?.bbr
+  return v === true || v === 'yes' || Number(v) > 0
+})
 const schedules = ref<any[]>([])
 const syncStatus = ref<any>({})
 const auditRows = ref<any[]>([])
@@ -274,9 +310,25 @@ function formatLogTime(r: any) {
 
 function formatLogContent(r: any) {
   if (r.content) return r.content
+  if (r.host || r.url) {
+    const target = r.host || r.url
+    const who = [r.ip_addr, r.mac, r.appname].filter(Boolean).join(' · ')
+    return who ? `[${who}] ${target}` : String(target)
+  }
+  if (r.username && r.event) {
+    return `[${r.ip_addr || ''}] ${r.username} · ${r.function && r.function !== '--' ? `${r.function}: ` : ''}${r.event}`
+  }
   if (r.result && r.ip_addr) return `[${r.interface || ''}] ${r.result} (${r.ip_addr})`
   if (r.mac && r.interface) return `[${r.interface}] ${r.event || 'DHCP'} ${r.mac}`
-  return r.log || r.info || JSON.stringify(r)
+  return r.log || r.info || r.message || JSON.stringify(r)
+}
+
+async function clearCurrentLog() {
+  const rid = store.activeRouterId
+  if (!rid) return
+  await api.del(`/api/v1/ikuai/${encodeURIComponent(rid)}/log/${encodeURIComponent(logType.value)}`)
+  message.success(`已清空${currentLogLabel.value}`)
+  loadTab()
 }
 
 const filteredLogs = computed(() => {
@@ -297,6 +349,7 @@ async function loadTab() {
         dhcp: '/log/dhcp',
         pppoe: '/log/pppoe',
         web: '/log/web-activity',
+        'url-visits': '/log/url-visits',
         ddns: '/log/ddns',
         notice: '/log/notice',
         wireless: '/log/wireless',
@@ -306,19 +359,23 @@ async function loadTab() {
         .sort((a: any, b: any) => Number(b.id || 0) - Number(a.id || 0))
         .map((x: any, i: number) => ({ ...x, _k: x.id ?? i }))
     } else if (tab.value === 'system' && rid) {
-      const [r, ov] = await Promise.all([
+      const [bc, alg, r, kp, ov] = await Promise.all([
+        api.v4Get(rid, '/system/basic/config', undefined, true).catch(() => ({})),
+        api.v4Get(rid, '/system/alg', undefined, true).catch(() => ({})),
         api.v4Get(rid, '/system/remote-access', undefined, true).catch(() => ({})),
+        api.v4Get(rid, '/system/kernel-params', undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
       ])
       const liveSys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
       sysBasic.value = {
-        hostname: liveSys.hostname || store.activeRouter?.name || '',
+        ...(bc || {}),
+        hostname: bc?.hostname || liveSys.hostname || store.activeRouter?.name || '',
         verstring: liveSys.verinfo?.verstring || liveSys.verinfo?.version || '',
-        timezone: 'UTC+8',
       }
-      ntp.value = {}
+      algCfg.value = alg || {}
+      ntp.value = { switch_ntp: bc?.switch_ntp, ntpserver_list: bc?.ntpserver_list }
       remote.value = r || {}
-      kernel.value = { bbr: false }
+      kernel.value = kp || {}
     } else if (tab.value === 'toolbox' && rid) {
       const [sp, hl, sw] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),
@@ -337,9 +394,9 @@ async function loadTab() {
       eventsInfo.value = ev || {}
     } else if (tab.value === 'services' && rid) {
       const [f, s, sn] = await Promise.all([
-        api.v4Get(rid, '/advanced/ftp/config', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/advanced/samba/config', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/advanced/snmpd/config', undefined, true).catch(() => ({})),
+        api.v4Get(rid, '/advanced-service/ftp-config', undefined, true).catch(() => ({})),
+        api.v4Get(rid, '/advanced-service/samba-config', undefined, true).catch(() => ({})),
+        api.v4Get(rid, '/advanced-service/snmpd-config', undefined, true).catch(() => ({})),
       ])
       ftpCfg.value = f || {}
       sambaCfg.value = s || {}

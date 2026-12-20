@@ -207,11 +207,11 @@ interface TabDef {
 
 const tabs: TabDef[] = [
   { key: 'static', label: '静态路由', group: 'static', path: '/routing/static-routes' },
-  { key: 'domain', label: '域名分流', group: 'domain', path: '/routing/domain-stream-rules' },
-  { key: 'five-tuple', label: '五元组分流', group: 'five-tuple', path: '/routing/five-tuple-stream-rules' },
-  { key: 'l7', label: '应用分流', group: 'l7', path: '/routing/l7-stream-rules' },
+  { key: 'domain', label: '域名分流', group: 'domain', path: '/routing/domain-rules' },
+  { key: 'five-tuple', label: '五元组分流', group: 'five-tuple', path: '/routing/five-tuple-rules' },
+  { key: 'l7', label: '应用分流', group: 'l7', path: '/routing/app-protocols' },
   { key: 'lb', label: '负载均衡', group: 'lb', path: '/routing/load-balance-rules' },
-  { key: 'updown', label: '上下行分离', group: 'updown', path: '/routing/updown-rules' },
+  { key: 'updown', label: '上下行分离', group: 'updown', path: '/routing/updown' },
   { key: 'objects-ip', label: 'IP 分组', group: 'objects', path: '/objects/ip-objects', objKey: 'ip_data', refType: 'ip' },
   { key: 'objects-mac', label: 'MAC 分组', group: 'objects', path: '/objects/mac-objects', objKey: 'mac_data', refType: 'mac' },
   { key: 'objects-port', label: '端口分组', group: 'objects', path: '/objects/port-objects', objKey: 'port_data', refType: 'port' },

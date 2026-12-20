@@ -79,7 +79,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { api } from '@/api/client'
+import { api, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
@@ -117,14 +117,13 @@ const authCols = [
 ]
 
 function pickArr(r: any): any[] {
-  const a = Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []
-  return a.map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
+  return unwrapList(r).map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
 }
 
 function clientPath() {
   if (tab.value === 'vpn-pptp') return '/vpn/pptp/clients'
   if (tab.value === 'vpn-l2tp') return '/vpn/l2tp/clients'
-  if (tab.value === 'vpn-openvpn') return '/vpn/openvpn/users'
+  if (tab.value === 'vpn-openvpn') return '/vpn/openvpn/clients'
   if (tab.value === 'vpn-wg') return '/vpn/wireguard/peers'
   return '/vpn/pptp/clients'
 }
@@ -147,8 +146,8 @@ async function loadTab() {
       items.value = pickArr(list)
     } else if (tab.value === 'wireless') {
       const [vl, bl] = await Promise.all([
-        api.v4Get(rid, '/wireless/vlan-rules', { limit: 100 }, true).catch(() => []),
-        api.v4Get(rid, '/wireless/mac-blacklist', { limit: 100 }, true).catch(() => []),
+        api.v4Get(rid, '/wireless/vlan/rules', { limit: 100 }, true).catch(() => []),
+        api.v4Get(rid, '/wireless/access-control/rules', { limit: 100 }, true).catch(() => []),
       ])
       wirelessVlans.value = pickArr(vl)
       wirelessBlacks.value = pickArr(bl)

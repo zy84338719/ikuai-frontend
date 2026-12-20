@@ -17,7 +17,7 @@
         :key="pt.key"
         class="pill-tab"
         :class="{ active: tab === pt.key }"
-        @click="tab = pt.key"
+        @click="tab = pt.key as any"
       >
         {{ pt.label }}
       </div>
@@ -174,6 +174,15 @@
               </template>
             </template>
           </a-table>
+        </template>
+
+        <!-- DHCPv6 -->
+        <template v-else-if="tab === 'dhcp6'">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+            <h4 style="margin: 0">DHCPv6 客户端（{{ dhcp6Clients.length }} 条）</h4>
+            <span style="font-size: 12px; color: var(--ui-text-muted)">来自路由器 /network/dhcp6/clients 实时接口</span>
+          </div>
+          <a-table :dataSource="dhcp6Clients" :columns="dhcp6Cols" row-key="_k" size="small" :pagination="{ pageSize: 15 }" />
         </template>
 
         <!-- VLAN -->
@@ -369,12 +378,13 @@ const primaryTabs = [
   { key: 'interfaces', label: '接口' },
   { key: 'dns', label: 'DNS' },
   { key: 'dhcp', label: 'DHCP' },
+  { key: 'dhcp6', label: 'DHCPv6' },
   { key: 'vlan', label: 'VLAN' },
   { key: 'pppoe', label: 'PPPoE' },
   { key: 'nat', label: 'NAT / 端口映射 / DMZ' },
 ]
 
-const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'vlan', 'pppoe', 'nat'], 'interfaces')
+const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'dhcp6', 'vlan', 'pppoe', 'nat'], 'interfaces')
 const loading = ref(false)
 
 const sysBasic = ref<any>({})
@@ -404,6 +414,7 @@ const nicCols = [
 const dns = ref<any>({})
 const dhcpServices = ref<any[]>([])
 const dhcpStatics = ref<any[]>([])
+const dhcp6Clients = ref<any[]>([])
 const vlans = ref<any[]>([])
 const pppoe = ref<any>({})
 const dnatList = ref<any[]>([])
@@ -479,6 +490,24 @@ const dhcpStaticCols = [
   { title: '操作', key: 'action', width: 130 },
 ]
 
+const dhcp6Cols = [
+  { title: '主机名 / 终端', customRender: ({ record }: any) => record.hostname || record.termname || record.tagname || record.name || '—' },
+  { title: 'IPv6 地址', customRender: ({ record }: any) => String(record.ipv6_addr || record.ip_addr || record.ipv6 || record.ip6 || record.addr || '—').trim() },
+  { title: '链路本地地址', customRender: ({ record }: any) => String(record.link_addr || record.duid || '—').trim(), ellipsis: true },
+  { title: 'MAC 地址', customRender: ({ record }: any) => record.mac || record.mac_addr || '—', width: 160 },
+  { title: '接口', customRender: ({ record }: any) => record.interface || record.iface || 'lan1', width: 90 },
+  { title: '租约到期', customRender: ({ record }: any) => formatLeaseExpire(record.expires || record.expire_time || record.expires_time), width: 165 },
+  { title: '备注', customRender: ({ record }: any) => record.comment || '—', ellipsis: true },
+]
+
+function formatLeaseExpire(v: any): string {
+  const n = Number(v || 0)
+  if (!n) return '—'
+  const ms = n > 1e12 ? n : n * 1000
+  const d = new Date(ms)
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('zh-CN', { hour12: false })
+}
+
 const vlanCols = [
   { title: 'VLAN ID', dataIndex: 'id' },
   { title: '名称', dataIndex: 'name' },
@@ -519,12 +548,14 @@ async function loadTab() {
   loading.value = true
   try {
     if (tab.value === 'interfaces') {
-      const [ov, wansRes, lansRes, physRes] = await Promise.all([
+      const [ov, wansRes, lansRes, physApiRes, physV4Res] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/wan`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/lan`, undefined, true).catch(() => []),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/interfaces/physical`, undefined, true).catch(() => null),
         api.v4Get(rid, '/monitoring/interfaces-physical', undefined, true).catch(() => ({})),
       ])
+      const physRes = physApiRes || physV4Res
       const sys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
       sysBasic.value = {
         hostname: sys.hostname,
@@ -620,6 +651,9 @@ async function loadTab() {
       ])
       dhcpServices.value = pickArray(svcs)
       dhcpStatics.value = pickArray(statics, 'static_data').map((x, i) => ({ ...x, id: x.id || i }))
+    } else if (tab.value === 'dhcp6') {
+      const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/dhcp6/clients`, undefined, true).catch(() => [])
+      dhcp6Clients.value = pickArray(res).map((x: any, i: number) => ({ ...x, _k: x.id ?? x.mac ?? x.ip_addr ?? i }))
     } else if (tab.value === 'vlan') {
       const res = await api.v4Get(rid, '/network/vlan', { limit: 100 }, true).catch(() => [])
       vlans.value = pickArray(res)
