@@ -9,6 +9,9 @@
         </p>
       </div>
       <div class="page-actions">
+        <a-button v-if="sessionId" size="small" @click="openTraceDrawer">
+          <BranchesOutlined /> 运行轨迹 (Trace)
+        </a-button>
         <a-button size="small" @click="openAuditDrawer">
           <AuditOutlined /> 操作与工具审计
           <span v-if="pendingActionCount > 0" style="margin-left: 4px; color: var(--ui-primary); font-weight: 600">({{ pendingActionCount }})</span>
@@ -182,6 +185,7 @@
             Enter 发送 · Shift + Enter 换行 · 写操作经不可绕过提交闸与二次确认
           </span>
           <a-space>
+            <a-button v-if="loading && sessionId" size="small" @click="steerCurrentRun">插入转向</a-button>
             <a-button v-if="loading" danger size="small" @click="abortRun">停止</a-button>
             <a-button type="primary" shape="circle" :loading="loading" @click="send">
               <template #icon><ArrowUpOutlined /></template>
@@ -252,6 +256,55 @@
         </a-tab-pane>
       </a-tabs>
     </a-drawer>
+
+    <!-- goagent-runtime/trace Session → Run → Turn → ToolCall/Step Hierarchical Trace Drawer -->
+    <a-drawer v-model:open="traceOpen" title="会话运行轨迹（goagent-runtime/trace）" placement="right" :width="580">
+      <a-spin :spinning="traceLoading">
+        <div v-if="!traceData || !traceData.session" style="padding: 24px 0; text-align: center; color: var(--ui-text-muted)">
+          当前会话暂无运行时轨迹，请先发起一轮对话或 SOP 巡检。
+        </div>
+        <template v-else>
+          <a-descriptions bordered size="small" :column="2" style="margin-bottom: 14px">
+            <a-descriptions-item label="会话 ID">{{ traceData.session.session_id }}</a-descriptions-item>
+            <a-descriptions-item label="运行轮次 (Runs)">{{ traceData.run_count ?? 0 }}</a-descriptions-item>
+            <a-descriptions-item label="累计 Token">
+              {{ traceData.usage_summary?.usage?.total_tokens ?? 0 }}
+              (入 {{ traceData.usage_summary?.usage?.prompt_tokens ?? 0 }} / 出 {{ traceData.usage_summary?.usage?.completion_tokens ?? 0 }})
+            </a-descriptions-item>
+            <a-descriptions-item label="最慢工具">
+              <span v-if="traceData.slowest_tool?.tool">{{ traceData.slowest_tool.tool }} ({{ traceData.slowest_tool.duration_ms }}ms)</span>
+              <span v-else>—</span>
+            </a-descriptions-item>
+          </a-descriptions>
+
+          <div
+            v-for="r in traceData.session.runs || []"
+            :key="r.run_id"
+            class="overview-pill-row"
+            style="margin-bottom: 10px; flex-direction: column; align-items: stretch; gap: 8px"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center">
+              <strong style="font-size: 13px">{{ r.run_id }}</strong>
+              <a-tag color="blue" style="margin: 0">{{ r.status || 'running' }}</a-tag>
+            </div>
+            <div style="font-size: 12px; color: var(--ui-text-muted)">
+              模型回合数：{{ (r.turns || []).length }} · 工具调用：{{ (r.turns || []).reduce((acc: number, t: any) => acc + (t.tool_calls?.length || 0), 0) }}
+              <span v-if="r.executor"> · 执行体：{{ r.executor }}</span>
+            </div>
+            <div v-for="(t, ti) in r.turns || []" :key="ti" style="padding-left: 10px; border-left: 2px solid var(--ui-border-card); font-size: 12px">
+              <div style="color: var(--ui-text-muted); margin-bottom: 4px">
+                Turn #{{ ti + 1 }} · {{ t.prompt_tokens || 0 }}/{{ t.completion_tokens || 0 }} tok
+              </div>
+              <div v-for="tc in t.tool_calls || []" :key="tc.call_id" style="margin-bottom: 2px">
+                <a-tag :color="tc.ok ? 'green' : 'red'" style="margin: 0 6px 0 0">{{ tc.ok ? 'OK' : 'ERR' }}</a-tag>
+                <span>{{ tc.tool }}</span>
+                <span style="color: var(--ui-text-muted)"> ({{ tc.duration_ms || 0 }}ms)</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </a-spin>
+    </a-drawer>
   </div>
 </template>
 
@@ -260,7 +313,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { message } from 'ant-design-vue'
-import { ArrowUpOutlined, AuditOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import { ArrowUpOutlined, AuditOutlined, BranchesOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { useAppStore } from '@/stores/app'
 import { api, sseChatStream } from '@/api/client'
 import PendingActionCard, { type PendingActionItem } from '@/components/PendingActionCard.vue'
@@ -573,6 +626,32 @@ async function loadAuditData() {
 function openAuditDrawer() {
   auditOpen.value = true
   loadAuditData()
+}
+
+const traceOpen = ref(false)
+const traceLoading = ref(false)
+const traceData = ref<any>(null)
+
+async function openTraceDrawer() {
+  if (!sessionId.value) return
+  traceOpen.value = true
+  traceLoading.value = true
+  try {
+    traceData.value = await api.get('/api/v1/agent/traces', { session_id: sessionId.value }, true)
+  } finally {
+    traceLoading.value = false
+  }
+}
+
+async function steerCurrentRun() {
+  const txt = input.value.trim()
+  if (!txt || !sessionId.value) {
+    message.warning('请在输入框填写转向指令后再点击「插入转向」')
+    return
+  }
+  await api.post(`/api/v1/agent/sessions/${encodeURIComponent(sessionId.value)}/steer`, { content: txt })
+  input.value = ''
+  message.success('转向指令已入队，将在当前安全点注入')
 }
 
 onMounted(() => {
