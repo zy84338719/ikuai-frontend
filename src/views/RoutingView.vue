@@ -3,21 +3,59 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">路由与策略</h1>
-        <p class="page-desc">静态路由、多 WAN 分流与负载均衡、上下行分离及全部 7 类对象分组与引用反查</p>
+        <p class="page-desc">静态路由、多线路分流与负载均衡、上下行分离与全部 7 类可复用对象管理</p>
       </div>
       <a-space>
-        <a-input-search v-model:value="keyword" placeholder="筛选条目" style="width: 220px" allow-clear />
-        <a-button @click="loadTab">刷新</a-button>
-        <a-button type="primary" @click="openAdd">新增</a-button>
+        <a-input-search v-model:value="keyword" placeholder="筛选规则" size="small" style="width: 210px" allow-clear />
+        <a-button size="small" @click="loadTab">刷新</a-button>
+        <a-button type="primary" size="small" @click="openAdd">+ 新增</a-button>
       </a-space>
     </div>
 
-    <div class="panel-card">
-      <a-tabs v-model:activeKey="tab">
-        <a-tab-pane v-for="t in tabs" :key="t.key" :tab="t.label" />
-      </a-tabs>
+    <!-- Primary Pill Tabs matching orig-routing.png (7 pills, zero overflow!) -->
+    <div class="pill-tabs">
+      <div
+        v-for="g in primaryGroups"
+        :key="g.key"
+        class="pill-tab"
+        :class="{ active: activeGroup === g.key }"
+        @click="selectGroup(g.key)"
+      >
+        <component :is="g.icon" />
+        <span>{{ g.label }}</span>
+      </div>
+    </div>
 
-      <a-table :dataSource="filteredRows" :columns="cols" row-key="id" size="small" :pagination="{ pageSize: 12 }">
+    <!-- Secondary segmented pills for all 7 Object Groups -->
+    <div v-if="activeGroup === 'objects'" class="pill-subtabs">
+      <div
+        v-for="st in objectSubTabs"
+        :key="st.key"
+        class="pill-subtab"
+        :class="{ active: tab === st.key }"
+        @click="tab = st.key"
+      >
+        {{ st.label }}
+      </div>
+    </div>
+
+    <!-- Section Sub-Toolbar matching orig-routing.png -->
+    <div class="section-toolbar">
+      <div class="section-toolbar-left">
+        <span>{{ currentLabel }}</span>
+        <span class="section-count-badge tabular-nums">{{ filteredRows.length }}</span>
+      </div>
+    </div>
+
+    <!-- Clean single-layer flat table card matching orig-routing.png -->
+    <div class="flat-table-wrap">
+      <a-table
+        :dataSource="filteredRows"
+        :columns="cols"
+        row-key="id"
+        size="small"
+        :pagination="{ pageSize: 12 }"
+      >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'enabled'">
             <a-tag v-if="currentTabObj.refType" color="blue" style="margin: 0">
@@ -34,7 +72,7 @@
             <a-space>
               <a-button v-if="currentTabObj.refType" size="small" @click="openRefs(record)">引用检查</a-button>
               <a-popconfirm title="确认删除该条目？" @confirm="deleteRule(record.id)">
-                <a-button size="small" danger>删除</a-button>
+                <a-button size="small" type="text" danger>删除</a-button>
               </a-popconfirm>
             </a-space>
           </template>
@@ -118,7 +156,19 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { api } from '@/api/client'
+import {
+  ApartmentOutlined,
+  BranchesOutlined,
+  ClusterOutlined,
+  DatabaseOutlined,
+  FilterOutlined,
+  GlobalOutlined,
+  NodeIndexOutlined,
+  ShareAltOutlined,
+  SwapOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons-vue'
+import { api, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
@@ -149,32 +199,52 @@ const form = reactive({
 interface TabDef {
   key: string
   label: string
+  group: string
   path: string
   objKey?: string
   refType?: 'ip' | 'mac' | 'port' | 'domain' | 'ip6' | 'proto' | 'time'
 }
 
 const tabs: TabDef[] = [
-  { key: 'static', label: '静态路由', path: '/routing/static-routes' },
-  { key: 'domain', label: '域名分流', path: '/routing/domain-stream-rules' },
-  { key: 'five-tuple', label: '五元组分流', path: '/routing/five-tuple-stream-rules' },
-  { key: 'l7', label: '应用分流', path: '/routing/l7-stream-rules' },
-  { key: 'lb', label: '负载均衡', path: '/routing/load-balance-rules' },
-  { key: 'updown', label: '上下行分离', path: '/routing/updown-rules' },
-  { key: 'objects-ip', label: 'IP 分组', path: '/objects/ip-objects', objKey: 'ip_data', refType: 'ip' },
-  { key: 'objects-mac', label: 'MAC 分组', path: '/objects/mac-objects', objKey: 'mac_data', refType: 'mac' },
-  { key: 'objects-port', label: '端口分组', path: '/objects/port-objects', objKey: 'port_data', refType: 'port' },
-  { key: 'objects-domain', label: '域名分组', path: '/objects/domain-objects', objKey: 'domain_data', refType: 'domain' },
-  { key: 'objects-ip6', label: 'IPv6 分组', path: '/objects/ip6-objects', objKey: 'ip6_data', refType: 'ip6' },
-  { key: 'objects-proto', label: '协议分组', path: '/objects/proto-objects', objKey: 'proto_data', refType: 'proto' },
-  { key: 'objects-time', label: '时间分组', path: '/objects/time-objects', objKey: 'time_data', refType: 'time' },
+  { key: 'static', label: '静态路由', group: 'static', path: '/routing/static-routes' },
+  { key: 'domain', label: '域名分流', group: 'domain', path: '/routing/domain-stream-rules' },
+  { key: 'five-tuple', label: '五元组分流', group: 'five-tuple', path: '/routing/five-tuple-stream-rules' },
+  { key: 'l7', label: '应用分流', group: 'l7', path: '/routing/l7-stream-rules' },
+  { key: 'lb', label: '负载均衡', group: 'lb', path: '/routing/load-balance-rules' },
+  { key: 'updown', label: '上下行分离', group: 'updown', path: '/routing/updown-rules' },
+  { key: 'objects-ip', label: 'IP 分组', group: 'objects', path: '/objects/ip-objects', objKey: 'ip_data', refType: 'ip' },
+  { key: 'objects-mac', label: 'MAC 分组', group: 'objects', path: '/objects/mac-objects', objKey: 'mac_data', refType: 'mac' },
+  { key: 'objects-port', label: '端口分组', group: 'objects', path: '/objects/port-objects', objKey: 'port_data', refType: 'port' },
+  { key: 'objects-domain', label: '域名分组', group: 'objects', path: '/objects/domain-objects', objKey: 'domain_data', refType: 'domain' },
+  { key: 'objects-ip6', label: 'IPv6 分组', group: 'objects', path: '/objects/ip6-objects', objKey: 'ip6_data', refType: 'ip6' },
+  { key: 'objects-proto', label: '协议分组', group: 'objects', path: '/objects/proto-objects', objKey: 'proto_data', refType: 'proto' },
+  { key: 'objects-time', label: '时间分组', group: 'objects', path: '/objects/time-objects', objKey: 'time_data', refType: 'time' },
 ]
+
+const primaryGroups = [
+  { key: 'static', label: '静态路由', defaultTab: 'static', icon: NodeIndexOutlined },
+  { key: 'domain', label: '域名分流', defaultTab: 'domain', icon: GlobalOutlined },
+  { key: 'five-tuple', label: '五元组分流', defaultTab: 'five-tuple', icon: FilterOutlined },
+  { key: 'l7', label: '应用分流', defaultTab: 'l7', icon: ShareAltOutlined },
+  { key: 'lb', label: '负载均衡', defaultTab: 'lb', icon: ClusterOutlined },
+  { key: 'updown', label: '上下行分离', defaultTab: 'updown', icon: SwapOutlined },
+  { key: 'objects', label: '对象管理', defaultTab: 'objects-ip', icon: ApartmentOutlined },
+]
+
+const objectSubTabs = tabs.filter((t) => t.group === 'objects')
 
 const tab = useTabQuery(
   tabs.map((t) => t.key),
   'static',
   () => loadTab()
 )
+
+const activeGroup = computed(() => tabs.find((t) => t.key === tab.value)?.group || 'static')
+
+function selectGroup(gKey: string) {
+  const grp = primaryGroups.find((g) => g.key === gKey)
+  if (grp) tab.value = grp.defaultTab
+}
 
 const currentTabObj = computed(() => tabs.find((t) => t.key === tab.value) || tabs[0])
 const currentLabel = computed(() => currentTabObj.value.label)
@@ -221,13 +291,26 @@ const objectValuePlaceholder = computed(() => {
   }
 })
 
-const cols = computed(() => [
-  { title: '名称', customRender: ({ record }: any) => record.tagname || record.group_name || record.name || '—' },
-  { title: currentTabObj.value.refType ? '对象值列表' : '目标网段 / 匹配规则', customRender: ({ record }: any) => summarizeTarget(record) },
-  { title: currentTabObj.value.refType ? '备注' : '网关 / 出口', customRender: ({ record }: any) => currentTabObj.value.refType ? (record.comment || '—') : (record.gateway || record.interface || record.interfaces || '—') },
-  { title: currentTabObj.value.refType ? '引用数 / 状态' : '状态', key: 'enabled', width: 110 },
-  { title: '操作', key: 'action', width: 175 },
-])
+const cols = computed(() => {
+  if (tab.value === 'static') {
+    return [
+      { title: '名称', customRender: ({ record }: any) => record.tagname || record.name || '—' },
+      { title: '目的网段', customRender: ({ record }: any) => record.dst_addr || '—' },
+      { title: '掩码', customRender: ({ record }: any) => record.netmask || '—' },
+      { title: '网关', customRender: ({ record }: any) => record.gateway || '—' },
+      { title: '接口', customRender: ({ record }: any) => record.interface || 'auto' },
+      { title: '状态', key: 'enabled', width: 84 },
+      { title: '操作', key: 'action', width: 84 },
+    ]
+  }
+  return [
+    { title: '名称', customRender: ({ record }: any) => record.tagname || record.group_name || record.name || '—' },
+    { title: currentTabObj.value.refType ? '对象值列表' : '目标网段 / 匹配规则', customRender: ({ record }: any) => summarizeTarget(record) },
+    { title: currentTabObj.value.refType ? '备注' : '网关 / 出口', customRender: ({ record }: any) => currentTabObj.value.refType ? (record.comment || '—') : (record.gateway || record.interface || record.interfaces || '—') },
+    { title: currentTabObj.value.refType ? '引用数 / 状态' : '状态', key: 'enabled', width: 105 },
+    { title: '操作', key: 'action', width: 160 },
+  ]
+})
 
 function summarizeTarget(r: any) {
   if (currentTabObj.value.refType && Array.isArray(r.group_value)) {
@@ -255,13 +338,8 @@ async function loadTab() {
   if (!rid) return
   allRefsCache.value = []
   const res = await api.v4Get(rid, currentTabObj.value.path, { limit: 100 }, true).catch(() => [])
-  const arr = Array.isArray(res)
-    ? res
-    : currentTabObj.value.objKey && Array.isArray(res?.[currentTabObj.value.objKey])
-      ? res[currentTabObj.value.objKey]
-      : Array.isArray(res?.data)
-        ? res.data
-        : []
+  const objKey = currentTabObj.value.objKey
+  const arr = unwrapList(objKey && res?.[objKey] ? res[objKey] : res)
   rows.value = arr.map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
 }
 
@@ -291,7 +369,7 @@ const matchedRefs = computed(() => {
     if (entry && typeof entry === 'object') {
       const ename = String(entry.group_name || entry.name || '').toLowerCase()
       const eid = String(entry.id ?? entry.group_id ?? '')
-      if (ename && ename === targetName || eid && eid === targetID) {
+      if ((ename && ename === targetName) || (eid && eid === targetID)) {
         if (Array.isArray(entry.refs)) {
           all.push(...entry.refs.map((r: any) => ({ module: entry.module || entry.type, ...r })))
         } else if (Array.isArray(entry.rules)) {
@@ -421,5 +499,8 @@ async function deleteRule(id: any) {
 }
 
 watch(() => store.activeRouterId, loadTab)
-onMounted(loadTab)
+onMounted(() => {
+  document.title = '路由与策略 · iKuai 路由器管理'
+  loadTab()
+})
 </script>

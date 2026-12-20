@@ -3,29 +3,78 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">安全与流控</h1>
-        <p class="page-desc">ACL、MAC 过滤、应用过滤、域名黑名单、URL 过滤、连接数限制、终端标注与带宽限速</p>
+        <p class="page-desc">ACL、MAC 过滤、应用过滤、域名黑名单、URL 过滤、连接数限制、终端标注与带宽策略</p>
       </div>
       <a-space>
-        <a-input-search v-model:value="keyword" placeholder="筛选规则" style="width: 220px" allow-clear />
-        <a-button @click="loadRules">刷新</a-button>
-        <a-button type="primary" @click="openAdd">新增规则</a-button>
+        <a-input-search v-model:value="keyword" placeholder="筛选规则" size="small" style="width: 210px" allow-clear />
+        <a-button size="small" @click="loadRules">刷新</a-button>
+        <a-button type="primary" size="small" @click="openAdd">+ 新增</a-button>
       </a-space>
     </div>
 
-    <div class="panel-card">
-      <a-tabs v-model:activeKey="tab">
-        <a-tab-pane v-for="t in tabs" :key="t.key" :tab="t.label" />
-      </a-tabs>
+    <!-- Primary Pill Tabs matching orig-security.png -->
+    <div class="pill-tabs">
+      <div
+        v-for="g in primaryGroups"
+        :key="g.key"
+        class="pill-tab"
+        :class="{ active: activeGroup === g.key }"
+        @click="selectGroup(g.key)"
+      >
+        <component :is="g.icon" />
+        <span>{{ g.label }}</span>
+      </div>
+    </div>
 
-      <div v-if="tab === 'mac'" style="margin-bottom: 12px; display: flex; align-items: center; gap: 12px">
-        <span>过滤模式：</span>
+    <!-- Secondary segmented pills for URL 过滤 (4 types) & 带宽控制 (IP/MAC) -->
+    <div v-if="activeGroup === 'url'" class="pill-subtabs">
+      <div
+        v-for="st in urlSubTabs"
+        :key="st.key"
+        class="pill-subtab"
+        :class="{ active: tab === st.key }"
+        @click="tab = st.key"
+      >
+        {{ st.label }}
+      </div>
+    </div>
+
+    <div v-if="activeGroup === 'qos'" class="pill-subtabs">
+      <div
+        v-for="st in qosSubTabs"
+        :key="st.key"
+        class="pill-subtab"
+        :class="{ active: tab === st.key }"
+        @click="tab = st.key"
+      >
+        {{ st.label }}
+      </div>
+    </div>
+
+    <!-- Section Sub-Toolbar matching orig-security.png -->
+    <div class="section-toolbar">
+      <div class="section-toolbar-left">
+        <span>{{ currentLabel }}</span>
+        <span class="section-count-badge tabular-nums">{{ filteredRows.length }}</span>
+      </div>
+      <div v-if="tab === 'mac'" style="display: flex; align-items: center; gap: 10px">
+        <span style="font-size: 12px; color: var(--ui-text-muted)">过滤模式：</span>
         <a-radio-group :value="macMode" button-style="solid" size="small" @change="onMacModeChange">
           <a-radio-button value="0">黑名单模式</a-radio-button>
           <a-radio-button value="1">白名单模式</a-radio-button>
         </a-radio-group>
       </div>
+    </div>
 
-      <a-table :dataSource="filteredRows" :columns="cols" row-key="id" size="small" :pagination="{ pageSize: 12 }">
+    <!-- Clean single-layer flat table card matching orig-security.png -->
+    <div class="flat-table-wrap">
+      <a-table
+        :dataSource="filteredRows"
+        :columns="cols"
+        row-key="id"
+        size="small"
+        :pagination="{ pageSize: 12 }"
+      >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'enabled'">
             <a-switch
@@ -36,7 +85,7 @@
           </template>
           <template v-else-if="column.key === 'action'">
             <a-popconfirm title="确认删除该规则？" @confirm="deleteRule(record.id)">
-              <a-button size="small" danger>删除</a-button>
+              <a-button size="small" type="text" danger>删除</a-button>
             </a-popconfirm>
           </template>
         </template>
@@ -100,7 +149,17 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { api } from '@/api/client'
+import {
+  ApiOutlined,
+  ClockCircleOutlined,
+  CloudServerOutlined,
+  DisconnectOutlined,
+  GlobalOutlined,
+  LinkOutlined,
+  SafetyCertificateOutlined,
+  TagOutlined,
+} from '@ant-design/icons-vue'
+import { api, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
@@ -125,25 +184,46 @@ const form = reactive({
 })
 
 const tabs = [
-  { key: 'acl', label: 'ACL', path: '/security/acl-rules' },
-  { key: 'mac', label: 'MAC 过滤', path: '/security/mac-rules' },
-  { key: 'l7', label: '应用过滤', path: '/security/l7-rules' },
-  { key: 'domain', label: '域名黑名单', path: '/security/domain-blacklist-rules' },
-  { key: 'url-black', label: 'URL 黑名单', path: '/security/url-black-rules' },
-  { key: 'url-keywords', label: 'URL 关键字', path: '/security/url-keywords-rules' },
-  { key: 'url-redirect', label: 'URL 重定向', path: '/security/url-redirect-rules' },
-  { key: 'url-replace', label: 'URL 内容替换', path: '/security/url-replace-rules' },
-  { key: 'peerconn', label: '连接数限制', path: '/security/conn-limit-rules' },
-  { key: 'terminals', label: '终端标注', path: '/security/terminals' },
-  { key: 'qos-ip', label: 'IP 限速', path: '/network/qos/ip' },
-  { key: 'qos-mac', label: 'MAC 限速', path: '/network/qos/mac' },
+  { key: 'acl', label: 'ACL', group: 'acl', path: '/security/acl-rules' },
+  { key: 'mac', label: 'MAC 过滤', group: 'mac', path: '/security/mac-rules' },
+  { key: 'l7', label: '应用过滤', group: 'l7', path: '/security/l7-rules' },
+  { key: 'domain', label: '域名黑名单', group: 'domain', path: '/security/domain-blacklist-rules' },
+  { key: 'url-black', label: 'URL 黑名单', group: 'url', path: '/security/url-black-rules' },
+  { key: 'url-keywords', label: 'URL 关键字', group: 'url', path: '/security/url-keywords-rules' },
+  { key: 'url-redirect', label: 'URL 重定向', group: 'url', path: '/security/url-redirect-rules' },
+  { key: 'url-replace', label: 'URL 内容替换', group: 'url', path: '/security/url-replace-rules' },
+  { key: 'peerconn', label: '连接数限制', group: 'peerconn', path: '/security/conn-limit-rules' },
+  { key: 'terminals', label: '终端标注', group: 'terminals', path: '/security/terminals' },
+  { key: 'qos-ip', label: 'IP 限速', group: 'qos', path: '/network/qos/ip' },
+  { key: 'qos-mac', label: 'MAC 限速', group: 'qos', path: '/network/qos/mac' },
 ]
+
+const primaryGroups = [
+  { key: 'acl', label: 'ACL', defaultTab: 'acl', icon: SafetyCertificateOutlined },
+  { key: 'mac', label: 'MAC 过滤', defaultTab: 'mac', icon: GlobalOutlined },
+  { key: 'l7', label: '应用过滤', defaultTab: 'l7', icon: CloudServerOutlined },
+  { key: 'domain', label: '域名黑名单', defaultTab: 'domain', icon: DisconnectOutlined },
+  { key: 'url', label: 'URL 过滤', defaultTab: 'url-black', icon: LinkOutlined },
+  { key: 'peerconn', label: '连接数限制', defaultTab: 'peerconn', icon: ApiOutlined },
+  { key: 'terminals', label: '终端标注', defaultTab: 'terminals', icon: TagOutlined },
+  { key: 'qos', label: '带宽控制', defaultTab: 'qos-ip', icon: ClockCircleOutlined },
+]
+
+const urlSubTabs = tabs.filter((t) => t.group === 'url')
+const qosSubTabs = tabs.filter((t) => t.group === 'qos')
 
 const tab = useTabQuery(
   tabs.map((t) => t.key),
   'acl',
   () => loadRules()
 )
+
+const activeGroup = computed(() => tabs.find((t) => t.key === tab.value)?.group || 'acl')
+
+function selectGroup(gKey: string) {
+  const grp = primaryGroups.find((g) => g.key === gKey)
+  if (grp) tab.value = grp.defaultTab
+}
 
 const isUrlTab = computed(() => tab.value.startsWith('url-'))
 const currentLabel = computed(() => tabs.find((t) => t.key === tab.value)?.label || '')
@@ -163,12 +243,11 @@ const targetPlaceholder = computed(() => {
 })
 
 const cols = computed(() => [
-  { title: 'ID', dataIndex: 'id', width: 70 },
   { title: '名称', customRender: ({ record }: any) => record.tagname || record.name || '—' },
   { title: '目标 / 规则内容', customRender: ({ record }: any) => formatTarget(record) },
   { title: '参数 / 备注', customRender: ({ record }: any) => formatExtra(record) },
   { title: '状态', key: 'enabled', width: 90 },
-  { title: '操作', key: 'action', width: 90 },
+  { title: '操作', key: 'action', width: 84 },
 ])
 
 function formatTarget(r: any) {
@@ -206,8 +285,7 @@ async function loadRules() {
     api.v4Get(rid, currentPath.value, { limit: 100 }, true).catch(() => []),
     tab.value === 'mac' ? api.v4Get(rid, '/security/mac-mode', undefined, true).catch(() => null) : Promise.resolve(null),
   ])
-  const arr = Array.isArray(list) ? list : Array.isArray(list?.data) ? list.data : []
-  rows.value = arr.map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
+  rows.value = unwrapList(list).map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
   if (mode?.mode !== undefined) macMode.value = String(mode.mode)
 }
 
@@ -291,5 +369,8 @@ async function deleteRule(id: any) {
 }
 
 watch(() => store.activeRouterId, loadRules)
-onMounted(loadRules)
+onMounted(() => {
+  document.title = '安全与流控 · iKuai 路由器管理'
+  loadRules()
+})
 </script>

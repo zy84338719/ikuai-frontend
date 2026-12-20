@@ -3,32 +3,53 @@
     <div class="app-shell">
       <!-- Borderless Sidebar matching original --ui-bg (#f2f3f4 / #0c0c0d) -->
       <aside v-if="!isMobile" class="app-sidebar" :class="{ collapsed }">
+        <!-- Elevated White Rounded Router Switcher Card matching original -->
         <div class="sidebar-top">
-          <div v-if="!collapsed" class="sidebar-brand">
-            <div class="brand-badge">iK</div>
-            <div class="brand-meta">
-              <div class="brand-title">iKuai 管理台</div>
-              <div class="brand-sub">CloudWeGo + oekit</div>
-            </div>
-          </div>
-
-          <a-select
-            v-if="!collapsed"
-            :value="store.activeRouterId"
-            style="width: 100%"
-            class="router-switcher-pill"
-            placeholder="选择路由器"
-            @change="onSwitchRouter"
-          >
-            <a-select-option v-for="r in store.routers" :key="r.name" :value="r.name">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px">
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.name }}</span>
-                <a-tag :color="r.mode === 'agent' ? 'purple' : 'blue'" style="margin: 0; font-size: 10px">
-                  {{ r.mode === 'agent' ? 'Agent' : '直连' }}
-                </a-tag>
+          <a-popover v-if="!collapsed" trigger="click" placement="bottomLeft" overlay-class-name="router-picker-pop">
+            <template #content>
+              <div style="min-width: 220px; display: flex; flex-direction: column; gap: 4px">
+                <div
+                  v-for="r in store.routers"
+                  :key="r.name"
+                  class="router-pop-row"
+                  :class="{ active: r.name === store.activeRouterId }"
+                  @click="onSwitchRouter(r.name)"
+                >
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px">{{ r.name }}</div>
+                    <div style="font-size: 11px; color: var(--ui-text-muted)">
+                      {{ r.mode === 'agent' ? '跨网 Agent 主动连入' : (r.base_url || '直连路由器') }}
+                    </div>
+                  </div>
+                  <a-tag :color="r.mode === 'agent' ? 'purple' : 'blue'" style="margin: 0; font-size: 10px">
+                    {{ r.mode === 'agent' ? 'Agent' : '直连' }}
+                  </a-tag>
+                </div>
+                <a-divider style="margin: 6px 0" />
+                <a-button type="link" size="small" style="padding: 0" @click="router.push('/settings?tab=routers')">
+                  + 管理 / 添加路由器
+                </a-button>
               </div>
-            </a-select-option>
-          </a-select>
+            </template>
+
+            <div class="router-pill-card">
+              <div class="router-pill-icon">
+                <WifiOutlined />
+              </div>
+              <div class="router-pill-meta">
+                <div class="router-pill-name">{{ store.activeRouter?.comment || store.activeRouter?.name || '选择路由器' }}</div>
+                <div class="router-pill-sub">
+                  <span
+                    class="status-dot"
+                    :style="{ background: store.activeRouter ? '#22c55e' : '#9ca3af' }"
+                  />
+                  <span>{{ store.activeRouter ? '在线' : '未选择' }}</span>
+                  <span v-if="activeRouterHost"> {{ activeRouterHost }}</span>
+                </div>
+              </div>
+              <SwapOutlined class="router-pill-swap" />
+            </div>
+          </a-popover>
         </div>
 
         <nav class="sidebar-nav">
@@ -55,25 +76,24 @@
             <SettingOutlined class="nav-icon" />
             <span v-if="!collapsed" class="nav-label">设置</span>
           </div>
-          <div style="display: flex; justify-content: space-between; padding: 6px 8px 0">
+          <div v-if="!collapsed" class="sidebar-footer-tools">
             <a-tooltip :title="store.darkMode ? '浅色模式' : '深色模式'">
-              <a-button type="text" size="small" @click="store.setDarkMode(!store.darkMode)">
+              <button type="button" class="sidebar-icon-btn" @click="store.setDarkMode(!store.darkMode)">
                 <BulbOutlined />
-                <span v-if="!collapsed" style="font-size: 12px; margin-left: 4px">{{ store.darkMode ? '浅色' : '深色' }}</span>
-              </a-button>
+                <span>{{ store.darkMode ? '浅色' : '深色' }}</span>
+              </button>
             </a-tooltip>
             <a-tooltip :title="collapsed ? '展开侧栏' : '收起侧栏'">
-              <a-button type="text" size="small" @click="collapsed = !collapsed">
-                <MenuUnfoldOutlined v-if="collapsed" />
-                <MenuFoldOutlined v-else />
-              </a-button>
+              <button type="button" class="sidebar-icon-btn" @click="collapsed = !collapsed">
+                <MenuFoldOutlined />
+              </button>
             </a-tooltip>
           </div>
         </div>
       </aside>
 
       <!-- Inset Rounded Main Panel (18px radius matching original) -->
-      <div class="app-main-wrap" :class="{ mobile: isMobile }">
+      <div class="app-main-wrap" :class="{ mobile }">
         <main class="app-main-pane">
           <div v-if="isMobile" class="mobile-top-bar">
             <a-select
@@ -146,13 +166,14 @@ import {
   GlobalOutlined,
   LaptopOutlined,
   MenuFoldOutlined,
-  MenuUnfoldOutlined,
   NodeIndexOutlined,
   PoweroffOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  SwapOutlined,
   ToolOutlined,
+  WifiOutlined,
 } from '@ant-design/icons-vue'
 import { useAppStore } from '@/stores/app'
 import { setStoredApiKey } from '@/api/client'
@@ -185,6 +206,17 @@ const navItems = [
 ]
 
 const selectedKey = computed(() => String(route.name || 'overview'))
+
+const activeRouterHost = computed(() => {
+  if (store.activeRouter?.name) return store.activeRouter.name
+  const url = store.activeRouter?.base_url || ''
+  if (!url) return ''
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+})
 
 const routeMap: Record<string, string> = {
   overview: '/',
@@ -263,7 +295,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 10px;
+  padding: 10px 10px 12px;
   background: var(--ui-bg);
   transition: width 0.2s ease;
   user-select: none;
@@ -276,37 +308,84 @@ onBeforeUnmount(() => {
 
 .sidebar-top {
   width: 100%;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
-.sidebar-brand {
+/* Original-matching elevated white router selector card */
+.router-pill-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 6px 10px;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border-card);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.brand-badge {
+.router-pill-card:hover {
+  border-color: var(--ui-primary);
+}
+.router-pill-icon {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--ui-primary);
-  color: #fff;
-  font-weight: 700;
-  font-size: 13px;
+  background: rgba(0, 102, 255, 0.1);
+  color: var(--ui-primary);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 14px;
   flex-shrink: 0;
 }
-.brand-title {
-  font-size: 14px;
+.router-pill-meta {
+  flex: 1;
+  min-width: 0;
+}
+.router-pill-name {
+  font-size: 13px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
-  line-height: 1.2;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.brand-sub {
+.router-pill-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   color: var(--ui-text-muted);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.router-pill-swap {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  flex-shrink: 0;
+}
+
+.router-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.router-pop-row:hover,
+.router-pop-row.active {
+  background: var(--ui-bg-card);
 }
 
 .sidebar-nav {
@@ -322,9 +401,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  font-size: 14px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ui-text-muted);
   cursor: pointer;
@@ -341,15 +420,37 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .nav-icon {
-  font-size: 16px;
+  font-size: 15.5px;
   flex-shrink: 0;
 }
 
 .sidebar-footer {
   width: 100%;
   padding-top: 8px;
-  border-top: 1px solid var(--ui-border-card);
-  margin-top: 8px;
+  margin-top: 6px;
+}
+
+.sidebar-footer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 0;
+}
+.sidebar-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.sidebar-icon-btn:hover {
+  color: var(--ui-text-highlighted);
+  background: var(--ui-bg-elevated);
 }
 
 .app-main-wrap {
@@ -368,8 +469,10 @@ onBeforeUnmount(() => {
   background: var(--ui-bg-content);
   border: 1px solid var(--ui-border-card);
   border-radius: var(--ui-radius-panel);
-  padding: 0 24px 32px;
+  padding: 0 24px 28px;
   overflow-x: clip;
+  display: flex;
+  flex-direction: column;
 }
 
 .app-main-wrap.mobile .app-main-pane {

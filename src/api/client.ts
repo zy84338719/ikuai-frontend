@@ -155,6 +155,38 @@ export async function sseChatStream(
   }
 }
 
+export function unwrapList<T = any>(raw: any): T[] {
+  let cur = raw
+  for (let i = 0; i < 4; i++) {
+    if (!cur) return []
+    if (Array.isArray(cur)) {
+      if (cur.length === 1 && cur[0] && typeof cur[0] === 'object' && ('data' in cur[0] || 'results' in cur[0])) {
+        cur = cur[0].data ?? cur[0].results
+        continue
+      }
+      return cur as T[]
+    }
+    if (typeof cur === 'object') {
+      if (Array.isArray(cur.data)) {
+        cur = cur.data
+        continue
+      }
+      if (Array.isArray(cur.results)) {
+        cur = cur.results
+        continue
+      }
+      for (const v of Object.values(cur)) {
+        if (Array.isArray(v)) {
+          cur = v
+          break
+        }
+      }
+    }
+    break
+  }
+  return Array.isArray(cur) ? (cur as T[]) : []
+}
+
 export function formatBytes(bytes: number | undefined | null): string {
   const n = Number(bytes || 0)
   if (!Number.isFinite(n) || n <= 0) return '0 B'
