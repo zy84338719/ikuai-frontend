@@ -45,12 +45,12 @@
           上下线事件
         </div>
       </div>
-      <span class="section-count-badge tabular-nums">共 {{ filteredList.length }} 台</span>
+      <span class="section-count-badge tabular-nums">共 {{ filteredList.length }} {{ countUnit }}</span>
     </div>
 
     <!-- Timed Blocks Table -->
     <div v-if="tab === 'blocks'" class="flat-table-wrap">
-      <a-table :dataSource="filteredList" :columns="blockCols" row-key="id" size="small" :pagination="{ pageSize: 15 }">
+      <a-table :key="tab" :dataSource="filteredList" :columns="blockCols" row-key="id" size="small" :loading="loading" :pagination="{ pageSize: 15 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 'active' ? 'red' : record.status === 'expired' ? 'default' : 'blue'">
@@ -70,26 +70,39 @@
 
     <!-- Presence Events Table -->
     <div v-else-if="tab === 'presence'" class="flat-table-wrap">
-      <a-table :dataSource="filteredList" :columns="presenceCols" row-key="_rk" size="small" :pagination="{ pageSize: 15 }" />
+      <a-table :key="tab" :dataSource="filteredList" :columns="presenceCols" row-key="_rk" size="small" :loading="loading" :pagination="{ pageSize: 15 }" />
     </div>
 
     <!-- Compact Single-Line Clients Table matching orig-clients.png -->
     <div v-else class="flat-table-wrap">
       <a-table
+        :key="tab"
         :dataSource="filteredList"
-        :columns="cols"
+        :columns="activeCols"
         row-key="_rk"
         size="small"
+        :loading="loading"
         :pagination="{ pageSize: 20 }"
       >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'">
+        <template #bodyCell="{ column, record, index }">
+          <template v-if="column.key === 'rank'">
+            <span class="tabular-nums">{{ index + 1 }}</span>
+          </template>
+          <template v-else-if="column.key === 'name'">
             <span style="font-weight: 500; color: var(--ui-text-highlighted)">
-              {{ record.comment || record.termname || record.hostname || record.ip_addr || '—' }}
+              {{ record.comment || record.termname || record.hostname || record.username || record.ip_addr || '—' }}
+            </span>
+          </template>
+          <template v-else-if="column.key === 'username'">
+            <span style="font-weight: 500; color: var(--ui-text-highlighted)">
+              {{ record.username || record.comment || record.name || '—' }}
             </span>
           </template>
           <template v-else-if="column.key === 'type'">
             <span style="color: var(--ui-text-muted)">{{ record.client_type || record.auth_type || '—' }}</span>
+          </template>
+          <template v-else-if="column.key === 'auth_meta'">
+            <span style="color: var(--ui-text-muted)">{{ record.package_name || record.auth_type || record.interface || '—' }}</span>
           </template>
           <template v-else-if="column.key === 'vendor'">
             <span style="color: var(--ui-text-muted)">{{ record.client_vendor || record.vendor || 'Unknown' }}</span>
@@ -101,7 +114,19 @@
             <span class="tabular-nums">{{ formatRate(record.upload_rate ?? record.upload ?? 0, true) }}</span>
           </template>
           <template v-else-if="column.key === 'total_down'">
-            <span class="tabular-nums">{{ formatBytes(record.total_down || record.down_bytes || 0) }}</span>
+            <span class="tabular-nums">{{ formatBytes(record.sum_total_down ?? record.total_down ?? record.down_bytes ?? 0) }}</span>
+          </template>
+          <template v-else-if="column.key === 'total_up'">
+            <span class="tabular-nums">{{ formatBytes(record.sum_total_up ?? record.total_up ?? record.up_bytes ?? 0) }}</span>
+          </template>
+          <template v-else-if="column.key === 'sum_total'">
+            <span class="tabular-nums">{{ formatBytes(record.sum_total ?? ((record.sum_total_down || 0) + (record.sum_total_up || 0))) }}</span>
+          </template>
+          <template v-else-if="column.key === 'logout_time'">
+            <span class="tabular-nums">{{ formatTs(record.logout_time || record.offline_time) }}</span>
+          </template>
+          <template v-else-if="column.key === 'auth_uptime'">
+            <span class="tabular-nums">{{ record.uptime || formatTs(record.timestamp || record.login_time || record.add_time) }}</span>
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="2" wrap>
@@ -130,31 +155,37 @@
     <!-- Client Detail Drawer (keeps row layout clean & 1:1 while preserving Convert-to-Static / WOL / Timed-Block!) -->
     <a-drawer
       v-model:open="detailOpen"
-      :title="`终端详情 · ${detailClient?.comment || detailClient?.hostname || detailClient?.ip_addr || ''}`"
+      :title="`终端详情 · ${detailClient?.comment || detailClient?.termname || detailClient?.hostname || detailClient?.username || detailClient?.ip_addr || ''}`"
       placement="right"
       :width="420"
     >
       <a-descriptions v-if="detailClient" bordered size="small" :column="1">
-        <a-descriptions-item label="终端名称">{{ detailClient.comment || detailClient.termname || detailClient.hostname || '—' }}</a-descriptions-item>
-        <a-descriptions-item label="IP 地址"><span class="tabular-nums">{{ detailClient.ip_addr || '—' }}</span></a-descriptions-item>
+        <a-descriptions-item label="终端名称">{{ detailClient.comment || detailClient.termname || detailClient.hostname || detailClient.username || '—' }}</a-descriptions-item>
+        <a-descriptions-item v-if="detailClient.username" label="认证用户">{{ detailClient.username }}</a-descriptions-item>
+        <a-descriptions-item label="IP 地址"><span class="tabular-nums">{{ detailClient.ip_addr || detailClient.ip || '—' }}</span></a-descriptions-item>
+        <a-descriptions-item v-if="detailClient.link_addr" label="IPv6 链路本地"><span class="tabular-nums">{{ detailClient.link_addr }}</span></a-descriptions-item>
         <a-descriptions-item label="MAC 地址"><span class="tabular-nums">{{ detailClient.mac || '—' }}</span></a-descriptions-item>
         <a-descriptions-item label="接口">{{ detailClient.interface || '—' }}</a-descriptions-item>
-        <a-descriptions-item label="类型 / 厂商">{{ detailClient.client_type || '—' }} / {{ detailClient.client_vendor || 'Unknown' }}</a-descriptions-item>
+        <a-descriptions-item label="类型 / 厂商">{{ detailClient.client_type || detailClient.client_model || '—' }} / {{ detailClient.client_vendor || 'Unknown' }}</a-descriptions-item>
         <a-descriptions-item label="连接数"><span class="tabular-nums">{{ detailClient.connect_num ?? 0 }}</span></a-descriptions-item>
-        <a-descriptions-item label="实时速率">
+        <a-descriptions-item v-if="detailClient.download !== undefined || detailClient.download_rate !== undefined || detailClient.upload !== undefined" label="实时速率">
           <span class="tabular-nums">↓ {{ formatRate(detailClient.download_rate ?? detailClient.download ?? 0, true) }} · ↑ {{ formatRate(detailClient.upload_rate ?? detailClient.upload ?? 0, true) }}</span>
         </a-descriptions-item>
         <a-descriptions-item label="累计流量">
-          <span class="tabular-nums">↓ {{ formatBytes(detailClient.total_down || 0) }} · ↑ {{ formatBytes(detailClient.total_up || 0) }}</span>
+          <span class="tabular-nums">
+            ↓ {{ formatBytes(detailClient.sum_total_down ?? detailClient.total_down ?? 0) }}
+            · ↑ {{ formatBytes(detailClient.sum_total_up ?? detailClient.total_up ?? 0) }}
+          </span>
         </a-descriptions-item>
         <a-descriptions-item v-if="detailClient.uptime" label="上线时间">{{ detailClient.uptime }}</a-descriptions-item>
+        <a-descriptions-item v-if="detailClient.logout_time" label="下线时间">{{ formatTs(detailClient.logout_time) }}</a-descriptions-item>
       </a-descriptions>
       <div v-if="detailClient" style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px">
-        <a-button v-if="detailClient.ip_addr" size="small" @click="quickPingClient(detailClient)">Ping 探测</a-button>
+        <a-button v-if="detailClient.ip_addr || detailClient.ip" size="small" @click="quickPingClient(detailClient)">Ping 探测</a-button>
         <a-button v-if="tab === 'v4_online' && detailClient.mac && detailClient.ip_addr" size="small" @click="convertStatic(detailClient)">转为静态 DHCP</a-button>
         <a-button v-if="detailClient.mac" size="small" @click="saveToWol(detailClient)">加入 WOL 名录</a-button>
         <a-button v-if="detailClient.mac" size="small" @click="sendWol(detailClient.mac)">发送 WOL 唤醒</a-button>
-        <a-button size="small" @click="store.openCopilotWithPrompt(`分析终端 ${detailClient.comment || detailClient.ip_addr} (${detailClient.ip_addr} / ${detailClient.mac}) 当前流量与连接数是否异常`)">问 AI</a-button>
+        <a-button size="small" @click="store.openCopilotWithPrompt(`分析终端 ${detailClient.comment || detailClient.username || detailClient.ip_addr} (${detailClient.ip_addr} / ${detailClient.mac}) 当前流量与连接数是否异常`)">问 AI</a-button>
         <a-button v-if="detailClient.mac" size="small" danger @click="detailOpen = false; openBlockModal(detailClient)">定时断网 / 封禁</a-button>
       </div>
     </a-drawer>
@@ -273,18 +304,59 @@ let pingTimer: ReturnType<typeof setInterval> | null = null
 const wolModal = ref(false)
 const wolMac = ref('')
 
-const cols = [
+const onlineCols = computed(() => [
   { title: '终端名称', key: 'name', width: 170, ellipsis: true },
-  { title: 'IP 地址', dataIndex: 'ip_addr', width: 120 },
-  { title: 'MAC 地址', dataIndex: 'mac', width: 140 },
+  { title: 'IP 地址', dataIndex: 'ip_addr', ellipsis: true },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 145 },
   { title: '类型', key: 'type', width: 95 },
-  { title: '厂商', key: 'vendor', width: 100, ellipsis: true },
+  { title: '厂商', key: 'vendor', width: 105, ellipsis: true },
   { title: '连接数', dataIndex: 'connect_num', width: 76 },
-  { title: '下行速率', key: 'down', width: 105 },
-  { title: '上行速率', key: 'up', width: 105 },
+  { title: '下行速率', key: 'down', width: 100 },
+  { title: '上行速率', key: 'up', width: 100 },
   { title: '累计下行', key: 'total_down', width: 100 },
-  { title: '操作', key: 'actions', width: 210 },
+  { title: '操作', key: 'actions', width: tab.value === 'v4_online' ? 210 : 165 },
+])
+
+const offlineCols = [
+  { title: '终端名称', key: 'name', width: 170, ellipsis: true },
+  { title: 'IP 地址', dataIndex: 'ip_addr', ellipsis: true },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 145 },
+  { title: '类型', key: 'type', width: 95 },
+  { title: '厂商', key: 'vendor', width: 105, ellipsis: true },
+  { title: '累计下行', key: 'total_down', width: 100 },
+  { title: '累计上行', key: 'total_up', width: 100 },
+  { title: '下线时间', key: 'logout_time', width: 150 },
+  { title: '操作', key: 'actions', width: 165 },
 ]
+
+const topCols = [
+  { title: '排名', key: 'rank', width: 64 },
+  { title: '终端名称', key: 'name', width: 180, ellipsis: true },
+  { title: 'IP 地址', dataIndex: 'ip_addr', width: 135 },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 145 },
+  { title: '累计下行', key: 'total_down', width: 110 },
+  { title: '累计上行', key: 'total_up', width: 110 },
+  { title: '总流量', key: 'sum_total', width: 110 },
+  { title: '操作', key: 'actions', width: 165 },
+]
+
+const authCols = [
+  { title: '用户名', key: 'username', width: 160, ellipsis: true },
+  { title: 'IP 地址', dataIndex: 'ip_addr', ellipsis: true },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 145 },
+  { title: '认证方式 / 套餐', key: 'auth_meta', width: 130, ellipsis: true },
+  { title: '上线时间', key: 'auth_uptime', width: 160 },
+  { title: '操作', key: 'actions', width: 165 },
+]
+
+const activeCols = computed(() => {
+  if (tab.value === 'v4_offline' || tab.value === 'v6_offline') return offlineCols
+  if (tab.value === 'top') return topCols
+  if (tab.value === 'auth') return authCols
+  return onlineCols.value
+})
+
+const countUnit = computed(() => (tab.value === 'blocks' || tab.value === 'presence' || tab.value === 'auth' ? '条' : '台'))
 
 const blockCols = [
   { title: 'MAC 地址', dataIndex: 'mac' },
@@ -313,9 +385,21 @@ const filteredList = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   if (!kw) return rows.value
   return rows.value.filter((r) =>
-    [r.comment, r.termname, r.hostname, r.ip_addr, r.ip, r.mac, r.client_name, r.username, r.client_vendor, r.detail].some((v) =>
-      String(v || '').toLowerCase().includes(kw)
-    )
+    [
+      r.comment,
+      r.termname,
+      r.hostname,
+      r.username,
+      r.ip_addr,
+      r.ip,
+      r.link_addr,
+      r.mac,
+      r.client_name,
+      r.client_vendor,
+      r.client_model,
+      r.package_name,
+      r.detail,
+    ].some((v) => String(v || '').toLowerCase().includes(kw))
   )
 })
 
@@ -329,21 +413,35 @@ const endpointMap: Record<string, string> = {
 }
 
 function formatTs(t: any) {
-  return t ? dayjs(t).format('MM-DD HH:mm:ss') : '—'
+  if (!t) return '—'
+  if (typeof t === 'number' || /^\d{10,13}$/.test(String(t))) {
+    const n = Number(t)
+    const d = n < 1e12 ? dayjs.unix(n) : dayjs(n)
+    return d.isValid() ? d.format('YYYY-MM-DD HH:mm:ss') : '—'
+  }
+  const d = dayjs(t)
+  return d.isValid() ? d.format('YYYY-MM-DD HH:mm:ss') : '—'
 }
+
+let loadSeq = 0
 
 async function loadTab() {
   const rid = store.activeRouterId
+  const activeTab = tab.value
   if (!rid) return
+  const seq = ++loadSeq
   loading.value = true
+  rows.value = []
   try {
-    if (tab.value === 'blocks') {
+    if (activeTab === 'blocks') {
       const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/clients/blocks`, undefined, true).catch(() => [])
+      if (seq !== loadSeq) return
       rows.value = Array.isArray(res) ? res : []
       return
     }
-    if (tab.value === 'presence') {
+    if (activeTab === 'presence') {
       const ev = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/events`, undefined, true).catch(() => ({}))
+      if (seq !== loadSeq) return
       const presArr = unwrapList(ev?.presence_events)
       const offArr = unwrapList(ev?.offline_clients)
       rows.value = [
@@ -358,23 +456,30 @@ async function loadTab() {
         })),
         ...offArr.map((x: any, i: number) => ({
           _rk: `o_${i}`,
-          time: x.offline_time ? formatTs(x.offline_time) : '—',
+          time: x.offline_time || x.logout_time ? formatTs(x.offline_time || x.logout_time) : '—',
           event: '离线记录',
           name: x.comment || x.hostname || x.termname || '—',
           ip: x.ip_addr || x.ip || '—',
           mac: x.mac || '—',
-          detail: x.interface || '—',
+          detail: x.interface || x.client_model || '—',
         })),
       ]
       return
     }
 
-    const path = (endpointMap[tab.value] || endpointMap.v4_online).replace('{id}', encodeURIComponent(rid))
+    const path = (endpointMap[activeTab] || endpointMap.v4_online).replace('{id}', encodeURIComponent(rid))
     const res = await api.get(path, { limit: 200 }, true)
+    if (seq !== loadSeq) return
     const arr = unwrapList(res)
-    rows.value = arr.map((x: any, idx: number) => ({ ...x, _rk: `${x.ip_addr || ''}_${x.mac || ''}_${idx}` }))
+    rows.value = arr.map((x: any, idx: number) => ({ ...x, _rk: `${x.ip_addr || x.username || ''}_${x.mac || ''}_${idx}` }))
+  } catch (e: any) {
+    if (seq !== loadSeq || e?.aborted) return
+    rows.value = []
+    message.error(e?.message || '加载终端数据失败')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -537,26 +642,30 @@ function exportCsv() {
     message.info('当前列表为空，无需导出')
     return
   }
-  const headers = ['IP', 'MAC', '名称', '类型', '厂商', '连接数', '下行KB/s', '上行KB/s']
+  const headers = ['IP', 'MAC', '名称', '类型', '厂商', '连接数', '下行KB/s', '上行KB/s', '累计下行Bytes', '累计上行Bytes']
   const escapeCell = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
   const lines = [headers.join(',')]
   for (const r of list) {
+    const totalDown = r.sum_total_down ?? r.total_down ?? r.down_bytes ?? 0
+    const totalUp = r.sum_total_up ?? r.total_up ?? r.up_bytes ?? 0
     lines.push([
       r.ip_addr || r.ip || '',
       r.mac || '',
-      r.comment || r.hostname || r.termname || '',
+      r.comment || r.hostname || r.termname || r.username || '',
       r.client_type || r.auth_type || '',
       r.client_vendor || r.vendor || '',
       r.connect_num ?? 0,
       r.download_rate ?? r.download ?? 0,
       r.upload_rate ?? r.upload ?? 0,
+      totalDown,
+      totalUp,
     ].map(escapeCell).join(','))
   }
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `ikuai-clients-${store.activeRouterId || 'router'}-${dayjs().format('YYYYMMDD-HHmm')}.csv`
+  a.download = `ikuai-clients-${tab.value}-${store.activeRouterId || 'router'}-${dayjs().format('YYYYMMDD-HHmm')}.csv`
   a.click()
   URL.revokeObjectURL(url)
   message.success(`已导出 ${list.length} 条终端记录`)
@@ -594,6 +703,7 @@ async function saveToWol(rec: any) {
   message.success(`已将 ${name} (${rec.mac}) 加入 WOL 常用开机名录`)
 }
 
+watch(tab, () => loadTab())
 watch(() => store.activeRouterId, loadTab)
 onMounted(() => {
   document.title = '终端 · iKuai 路由器管理'
