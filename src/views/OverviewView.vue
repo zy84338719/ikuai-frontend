@@ -96,26 +96,6 @@
       </a-alert>
     </div>
 
-    <!-- Proactive Health & Anomaly Alert Strip -->
-    <div v-if="activeAlerts.length > 0" style="display: flex; flex-direction: column; gap: 8px">
-      <a-alert
-        v-for="al in activeAlerts"
-        :key="al.key"
-        :type="al.level"
-        show-icon
-        :message="al.title"
-        :description="al.desc"
-        style="border-radius: 10px"
-      >
-        <template #action>
-          <a-button v-if="al.actionType === 'ai'" size="small" @click="store.openCopilotWithPrompt(al.aiPrompt || al.title)">
-            问 AI 排障
-          </a-button>
-          <a-button v-else-if="al.route" size="small" @click="router.push(al.route)">{{ al.actionLabel || '立即处理' }}</a-button>
-        </template>
-      </a-alert>
-    </div>
-
     <!-- 1. Row 1: 4 KPI Cards in ONE single horizontal row at >=1280px (exact original layout) -->
     <div class="stat-grid">
       <div class="stat-card">
@@ -417,8 +397,15 @@ async function runHealthCheck() {
   if (!store.activeRouterId) return
   checkingHealth.value = true
   try {
-    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`)
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`, undefined, { silent: true })
     message.success('已发起路由体检，约 30 秒后出分')
+  } catch (e: any) {
+    if (e?.aborted) return
+    if (e?.status === 404) {
+      message.warning('当前路由器固件不支持在线体检接口 (HTTP 404)')
+    } else {
+      message.error(e?.message || '发起路由体检失败')
+    }
   } finally {
     checkingHealth.value = false
   }

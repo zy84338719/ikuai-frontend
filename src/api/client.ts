@@ -70,6 +70,14 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers
 }
 
+function sanitizeErrorMessage(status: number, msg: string): string {
+  if (!/<\/?(?:html|head|body|title|center|h1|!doctype)\b/i.test(msg)) return msg
+  if (status === 404) return '接口不存在或当前路由器固件不支持 (HTTP 404)'
+  if (status === 502 || status === 503) return `上游服务暂不可用 (HTTP ${status})`
+  if (status === 504) return '上游服务响应超时 (HTTP 504)'
+  return `服务端返回异常 (HTTP ${status})`
+}
+
 async function request<T = any>(
   method: string,
   path: string,
@@ -134,7 +142,7 @@ async function request<T = any>(
   }))) as ApiEnvelope<T>
 
   if (!res.ok || json.code !== 0) {
-    const errMsg = json.message || `请求失败 (${res.status})`
+    const errMsg = sanitizeErrorMessage(res.status, json.message || `请求失败 (${res.status})`)
     if (!opts?.silent) {
       message.error(errMsg)
     }
