@@ -159,6 +159,21 @@
         <a-form-item label="个人 API 令牌">
           <a-input-password v-model:value="routerForm.token" :placeholder="editingName ? '留空保持不变' : '爱快后台 → 系统设置 → 个人令牌'" />
         </a-form-item>
+        <a-row :gutter="12">
+          <a-col :span="12">
+            <a-form-item label="Web 管理账号（Docker/虚拟机用）">
+              <a-input v-model:value="routerForm.username" placeholder="如 admin" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="Web 管理密码（AES 加密存储）">
+              <a-input-password
+                v-model:value="routerForm.password"
+                :placeholder="editingName ? '留空保持不变' : '用于 /Action/login 管理 Docker 与 QEMU 虚拟机'"
+              />
+            </a-form-item>
+          </a-col>
+        </a-row>
         <a-form-item label="跳过自签证书校验 (Insecure)">
           <a-switch v-model:checked="routerForm.insecure" />
         </a-form-item>
@@ -190,6 +205,8 @@ const routerForm = reactive({
   name: '',
   base_url: 'https://10.10.30.254',
   token: '',
+  username: '',
+  password: '',
   insecure: true,
   comment: '',
 })
@@ -258,6 +275,8 @@ function openRouterModal(rec?: any) {
   routerForm.name = rec?.name || ''
   routerForm.base_url = rec?.base_url || 'https://10.10.30.254'
   routerForm.token = ''
+  routerForm.username = rec?.username || 'admin'
+  routerForm.password = ''
   routerForm.insecure = rec ? Boolean(rec.insecure) : true
   routerForm.comment = rec?.comment || ''
   routerModal.value = true
@@ -272,6 +291,8 @@ async function saveRouter() {
     await api.put(`/api/v1/routers/${encodeURIComponent(editingName.value)}`, {
       base_url: routerForm.base_url,
       token: routerForm.token,
+      username: routerForm.username,
+      password: routerForm.password,
       insecure: routerForm.insecure,
       comment: routerForm.comment,
     })
@@ -282,6 +303,8 @@ async function saveRouter() {
       mode: 'direct',
       base_url: routerForm.base_url,
       token: routerForm.token,
+      username: routerForm.username,
+      password: routerForm.password,
       insecure: routerForm.insecure,
       comment: routerForm.comment,
     })

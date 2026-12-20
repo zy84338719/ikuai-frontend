@@ -8,12 +8,26 @@
         </p>
       </div>
       <a-space wrap>
+        <a-button @click="openServerSettings">服务设置 / 加速源</a-button>
         <a-button :loading="checkingUpdates" @click="checkUpdates">检测镜像更新</a-button>
         <a-button @click="openCreateContainer">新建容器</a-button>
         <a-button @click="openPullImage">拉取镜像</a-button>
         <a-button type="primary" :loading="loading" @click="loadAll">刷新</a-button>
       </a-space>
     </div>
+
+    <a-alert
+      v-if="errorMsg"
+      type="warning"
+      show-icon
+      :message="errorMsg"
+      description="爱快 4.0 Docker 通过根路径 /Action/login 会话鉴权；请确认已在「设置 → 路由器」中为当前路由器填写了 Web 管理账号与密码。"
+      style="margin-bottom: 12px"
+    >
+      <template #action>
+        <a-button size="small" @click="router.push('/settings?tab=routers')">前往配置凭据</a-button>
+      </template>
+    </a-alert>
 
     <!-- Docker Overview KPI Grid -->
     <div class="stat-grid">
@@ -298,6 +312,28 @@
       </a-form>
     </a-modal>
 
+    <!-- Docker Server Settings Modal -->
+    <a-modal v-model:open="serverModal" title="Docker 服务设置与镜像加速源" @ok="saveServerSettings">
+      <a-form layout="vertical">
+        <a-form-item label="工作磁盘 (workdisk)" required>
+          <a-select v-model:value="serverForm.workdisk">
+            <a-select-option v-for="d in serverDisks" :key="d.f_name" :value="d.f_name">
+              {{ d.f_name }} ({{ formatBytes(d.st_size) }})
+            </a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="镜像加速源 mirrors（多个用英文逗号分隔）">
+          <a-textarea v-model:value="serverForm.mirrors" :rows="3" placeholder="https://docker.1ms.run,https://docker.m.daocloud.io" />
+        </a-form-item>
+        <a-form-item label="开机自动启动 Docker">
+          <a-switch :checked="serverForm.autostart === 1" @change="(v: any) => (serverForm.autostart = v ? 1 : 0)" />
+        </a-form-item>
+        <a-form-item label="备注">
+          <a-input v-model:value="serverForm.comment" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
     <!-- Logs Modal -->
     <a-modal v-model:open="logModal" :title="logTitle" :footer="null" width="780px">
       <pre style="max-height: 60vh; overflow: auto; background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 8px; font-size: 12px">{{ logContent }}</pre>
@@ -307,16 +343,23 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { api, formatBytes } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
+const router = useRouter()
 const tab = useTabQuery(['containers', 'images', 'networks', 'compose', 'updates', 'server'], 'containers')
 const loading = ref(false)
 const acting = ref('')
 const checkingUpdates = ref(false)
+const errorMsg = ref('')
+
+const serverModal = ref(false)
+const serverDisks = ref<any[]>([])
+const serverForm = reactive({ workdisk: '', mirrors: '', autostart: 1, enabled: 'yes', comment: '' })
 
 const overviewData = ref<any>({})
 const dockerOverview = ref<any>({})
@@ -441,21 +484,45 @@ async function loadAll() {
   try {
     const base = dkrBase()
     const [ov, ctrs, imgs, nets, cps] = await Promise.all([
-      api.get(`${base}/overview`, undefined, true).catch(() => ({})),
-      api.get(`${base}/containers`, undefined, true).catch(() => []),
-      api.get(`${base}/images`, undefined, true).catch(() => []),
-      api.get(`${base}/networks`, undefined, true).catch(() => []),
-      api.get(`${base}/compose`, undefined, true).catch(() => []),
+      api.get(`${base}/overview`, undefined, true),
+      api.get(`${base}/containers`, undefined, true).catch(() => ({})),
+      api.get(`${base}/images`, undefined, true).catch(() => ({})),
+      api.get(`${base}/networks`, undefined, true).catch(() => ({})),
+      api.get(`${base}/compose`, undefined, true).catch(() => ({})),
     ])
-    overviewData.value = ov || {}
-    dockerOverview.value = overviewInner.value
+    if (ov && Object.keys(ov).length > 0) {
+      overviewData.value = ov
+      dockerOverview.value = overviewInner.value
+    }
     containers.value = unwrapList(ctrs)
     images.value = unwrapList(imgs)
     networks.value = unwrapList(nets)
     composes.value = unwrapList(cps)
+    errorMsg.value = ''
+  } catch (e: any) {
+    errorMsg.value = e?.message || '无法读取爱快 Docker 状态，请检查路由器 Web 凭据配置'
   } finally {
     loading.value = false
   }
+}
+
+async function openServerSettings() {
+  const res = await api.get(`${dkrBase()}/server`)
+  const row = unwrapList(res?.settings)[0] || {}
+  serverDisks.value = unwrapList(res?.disks?.disks ? res.disks : res?.disks)
+  serverForm.workdisk = row.workdisk || serverDisks.value[0]?.f_name || 'disk'
+  serverForm.mirrors = row.mirrors || ''
+  serverForm.autostart = Number(row.autostart ?? 1)
+  serverForm.enabled = row.enabled || 'yes'
+  serverForm.comment = row.comment || ''
+  serverModal.value = true
+}
+
+async function saveServerSettings() {
+  await api.put(`${dkrBase()}/server`, { ...serverForm })
+  message.success('已保存 Docker 服务设置')
+  serverModal.value = false
+  loadAll()
 }
 
 async function toggleServerPower(checked: boolean) {
@@ -585,8 +652,10 @@ async function pullFromSearch(rec: any) {
   pullModal.value = true
   try {
     const res = await api.get(`${dkrBase()}/images/tags`, { image: repo })
-    const arr = unwrapList(res)
-    availableTags.value = arr.map((t: any) => t.name || t.tag).filter(Boolean)
+    const arr: string[] = Array.isArray(res?.tag_list)
+      ? res.tag_list
+      : unwrapList(res).map((t: any) => t.name || t.tag).filter(Boolean)
+    availableTags.value = arr
     if (availableTags.value.length > 0 && !availableTags.value.includes('latest')) {
       pullForm.tag = availableTags.value[0]
     }
@@ -598,21 +667,25 @@ async function submitPull() {
     message.warning('请输入镜像名')
     return
   }
-  await api.post(`${dkrBase()}/images/pull`, { image: pullForm.image.trim(), tag: pullForm.tag || 'latest' })
-  message.success(`已开始后台拉取 ${pullForm.image}:${pullForm.tag || 'latest'}`)
-  pullModal.value = false
+  try {
+    await api.post(`${dkrBase()}/images/pull`, { image: pullForm.image.trim(), tag: pullForm.tag || 'latest' })
+    message.success(`已开始后台拉取 ${pullForm.image}:${pullForm.tag || 'latest'}`)
+    pullModal.value = false
+  } catch {}
 }
 
 async function deleteImage(rec: any) {
   const [ns, n] = String(rec.name || '').includes('/') ? String(rec.name).split('/') : ['library', rec.name]
-  await api.post(`${dkrBase()}/images/delete`, {
-    id: rec.id,
-    namespace: ns,
-    name: n,
-    tag: rec.tag,
-  })
-  message.success('已删除镜像')
-  loadAll()
+  try {
+    await api.post(`${dkrBase()}/images/delete`, {
+      id: rec.id,
+      namespace: ns,
+      name: n,
+      tag: rec.tag,
+    })
+    message.success('已删除镜像')
+    loadAll()
+  } catch {}
 }
 
 async function runImageSearch() {
@@ -620,7 +693,8 @@ async function runImageSearch() {
   searching.value = true
   try {
     const res = await api.get(`${dkrBase()}/images/search`, { keyword: searchKw.value.trim() })
-    searchResults.value = unwrapList(res)
+    const list = Array.isArray(res?.image?.list) ? res.image.list : unwrapList(res)
+    searchResults.value = list.map((x: any) => ({ ...x, id: x.id || x.repository_name || `${x.namespace}/${x.name}` }))
   } finally {
     searching.value = false
   }
@@ -631,22 +705,28 @@ async function saveNetwork() {
     message.warning('请填写网络名称')
     return
   }
-  await api.post(`${dkrBase()}/networks`, { ...netForm })
-  message.success('已创建 Docker 网络')
-  netModal.value = false
-  loadAll()
+  try {
+    await api.post(`${dkrBase()}/networks`, { ...netForm })
+    message.success('已创建 Docker 网络')
+    netModal.value = false
+    loadAll()
+  } catch {}
 }
 
 async function deleteNetwork(id: string) {
-  await api.del(`${dkrBase()}/networks/${encodeURIComponent(id)}`)
-  message.success('已删除 Docker 网络')
-  loadAll()
+  try {
+    await api.del(`${dkrBase()}/networks/${encodeURIComponent(id)}`)
+    message.success('已删除 Docker 网络')
+    loadAll()
+  } catch {}
 }
 
 async function composeAction(id: any, action: string) {
-  await api.post(`${dkrBase()}/compose/${encodeURIComponent(id)}/${action}`)
-  message.success(`Compose 操作 ${action} 已下发`)
-  loadAll()
+  try {
+    await api.post(`${dkrBase()}/compose/${encodeURIComponent(id)}/${action}`)
+    message.success(`Compose 操作 ${action} 已下发`)
+    loadAll()
+  } catch {}
 }
 
 async function openComposeLogs(rec: any) {

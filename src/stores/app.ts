@@ -17,6 +17,8 @@ export interface RouterItem {
   last_seen_at: string
   comment: string
   has_token: boolean
+  has_password?: boolean
+  username?: string
   token_masked: string
 }
 

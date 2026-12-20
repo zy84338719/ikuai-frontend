@@ -134,6 +134,7 @@ const toolNameMap: Record<string, string> = {
   list_online_clients: '查询在线终端',
   list_port_mappings: '查询端口映射',
   list_docker_containers: '查询 Docker 容器',
+  list_virtual_machines: '查询虚拟机列表',
   list_wol_devices: '查询 WOL 设备',
   get_health_score: '读取体检报告',
 }
