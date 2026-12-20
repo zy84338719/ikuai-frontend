@@ -199,6 +199,28 @@
           </div>
         </div>
       </a-tab-pane>
+
+      <!-- 6. App-Protocol Flow Breakdown (monitor_app_flow) -->
+      <a-tab-pane key="appflow" tab="协议流量分布">
+        <div class="panel-card">
+          <div class="panel-title">
+            <span>应用协议累计流量分布 (monitor_app_flow)</span>
+            <span class="section-count-badge tabular-nums">总计 {{ formatTotalProtoBytes }}</span>
+          </div>
+          <a-empty v-if="appFlowRows.length === 0" description="暂无协议流量统计数据" />
+          <div v-else style="display: flex; flex-direction: column; gap: 10px">
+            <div v-for="row in appFlowRows" :key="row.range" class="setting-row" style="margin: 0">
+              <div style="flex: 1; min-width: 0">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 4px">
+                  <strong>{{ row.label }} <span style="font-weight: 400; font-size: 11.5px; color: var(--ui-text-muted)">({{ row.range }})</span></strong>
+                  <span class="tabular-nums">{{ row.human }} · {{ row.pct }}%</span>
+                </div>
+                <a-progress :percent="row.pct" :show-info="false" size="small" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </a-tab-pane>
     </a-tabs>
   </div>
 </template>
@@ -228,6 +250,53 @@ const iperfForm = ref({ host: '', port: 5201, l4proto: 'udp', time: 10, threads:
 const captureIfaces = ref<string[]>([])
 const captures = ref<any[]>([])
 const multicast = ref<any>({})
+const appFlow = ref<any>({})
+
+const protoBucketLabels: Record<string, string> = {
+  '1000000:1499999': '即时通讯与社交通信',
+  '1500000:1999999': '网页浏览与基础网络',
+  '2000000:2499999': '在线视频与流媒体',
+  '2500000:2999999': '金融支付与办公协作',
+  '3000000:3499999': 'HTTPS / 加密网页与代理',
+  '3500000:3999999': '文件传输 / 网盘 / 下载',
+  '4000000:4499999': '在线游戏与低延迟交互',
+  '4500000:4999999': '远程运维与加密隧道',
+}
+
+const appFlowRows = computed(() => {
+  const raw = Array.isArray(appFlow.value?.proto1_flow) ? appFlow.value.proto1_flow : []
+  const total = raw.reduce((acc: number, x: any) => acc + Number(x.total || 0), 0)
+  return raw
+    .map((x: any) => {
+      const bytes = Number(x.total || 0)
+      const range = String(x.proto || '')
+      return {
+        range,
+        label: protoBucketLabels[range] || `应用协议段 ${range}`,
+        bytes,
+        human: formatHumanBytes(bytes),
+        pct: total > 0 ? Math.round((bytes / total) * 100) : 0,
+      }
+    })
+    .sort((a: any, b: any) => b.bytes - a.bytes)
+})
+
+const formatTotalProtoBytes = computed(() => {
+  const sum = appFlowRows.value.reduce((acc: number, r: any) => acc + Number(r.bytes || 0), 0)
+  return formatHumanBytes(sum)
+})
+
+function formatHumanBytes(b: number) {
+  if (b <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  let idx = 0
+  let v = b
+  while (v >= 1024 && idx < units.length - 1) {
+    v /= 1024
+    idx++
+  }
+  return `${v.toFixed(v >= 100 || idx === 0 ? 0 : 2)} ${units[idx]}`
+}
 
 const igmpCfg = computed(() => multicast.value.igmp_proxy?.data?.[0] || {})
 const igmpEnabled = computed(() => igmpCfg.value.enabled === 'yes')
@@ -485,6 +554,8 @@ async function refreshCurrent() {
       await loadCaptures()
     } else if (activeTab.value === 'multicast') {
       await loadMulticast()
+    } else if (activeTab.value === 'appflow') {
+      appFlow.value = (await api.get(`${base()}/monitoring/app-flow`, undefined, true)) || {}
     }
   } catch (e: any) {
     message.error(e?.message || '加载数据失败')

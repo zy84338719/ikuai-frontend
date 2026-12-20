@@ -172,10 +172,18 @@
 
         <div class="panel-card" style="margin: 0">
           <div class="panel-title">
-            <span>Web 管理员账号</span>
-            <span class="section-count-badge tabular-nums">{{ webAdmins.length }}</span>
+            <span>Web 管理员与云服务绑定</span>
+            <a-tag v-if="cloudBinding" color="blue" style="margin: 0">{{ cloudBinding.comment || cloudBinding.code || '已绑定' }}</a-tag>
           </div>
-          <a-table :dataSource="webAdmins" :columns="adminCols" row-key="id" size="small" :pagination="false" />
+          <a-table :dataSource="webAdmins" :columns="adminCols" row-key="id" size="small" :pagination="false">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'actions'">
+                <a-popconfirm v-if="webAdmins.length > 1" title="确认删除该 Web 管理员账号？" @confirm="deleteWebAdmin(record.id)">
+                  <a-button size="small" type="text" danger>删除</a-button>
+                </a-popconfirm>
+              </template>
+            </template>
+          </a-table>
         </div>
       </div>
     </div>
@@ -439,6 +447,7 @@ const snmpCfg = ref<any>({})
 const backups = ref<any[]>([])
 const upgradeInfo = ref<any>({})
 const webAdmins = ref<any[]>([])
+const cloudBinding = ref<any>(null)
 
 const sysEditModal = ref(false)
 const sysForm = reactive({
@@ -511,7 +520,8 @@ const backupCols = [
 ]
 const adminCols = [
   { title: '用户名', dataIndex: 'username' },
-  { title: '角色/备注', customRender: ({ record }: any) => record.comment || record.group_name || 'admin' },
+  { title: '角色/备注', customRender: ({ record }: any) => record.comment || (Number(record.group_id) === 1 ? '超级管理员' : '管理账号') },
+  { title: '操作', key: 'actions', width: 76 },
 ]
 const auditCols = [
   { title: '时间', customRender: ({ record }: any) => record.created_at ? dayjs(record.created_at).format('YYYY-MM-DD HH:mm:ss') : '—', width: 170 },
@@ -615,14 +625,17 @@ async function loadTab() {
       sambaCfg.value = s || {}
       snmpCfg.value = sn || {}
     } else if (tab.value === 'backup' && rid) {
-      const [bk, upg, wa] = await Promise.all([
+      const [bk, upg, wa, cb] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/upgrade`, undefined, true).catch(() => ({})),
-        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/web-admin`, undefined, true).catch(() => []),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/web-admin-full`, undefined, true).catch(() => []),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/cloud-binding`, undefined, true).catch(() => ({})),
       ])
       backups.value = unwrapList(bk)
       upgradeInfo.value = upg || {}
       webAdmins.value = unwrapList(wa)
+      const cbList = Array.isArray(cb?.data) ? cb.data : Array.isArray(cb) ? cb : []
+      cloudBinding.value = cbList[0] || null
     } else if (tab.value === 'toolbox' && rid) {
       const [sp, hl, sw] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),
@@ -776,6 +789,18 @@ async function deleteBackup(id: any) {
     if (!store.dryRun) await loadTab()
   } catch (e: any) {
     message.error(e?.message || '删除备份失败')
+  }
+}
+
+async function deleteWebAdmin(id: any) {
+  const rid = store.activeRouterId
+  if (!rid) return
+  try {
+    await api.del(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/web-admin-full/${encodeURIComponent(String(id))}`)
+    message.success(store.dryRun ? '删除管理员演练完成' : '管理员账号已删除')
+    if (!store.dryRun) await loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '删除管理员失败')
   }
 }
 

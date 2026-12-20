@@ -2,8 +2,8 @@
   <div>
     <div class="page-header">
       <div>
-        <h1 class="page-title">网络</h1>
-        <p class="page-desc">接口、DNS、DHCP、VLAN 与 PPPoE 及端口映射配置</p>
+        <h1 class="page-title">网络接入与接口</h1>
+        <p class="page-desc">WAN/LAN 接口、DHCP/服务端池、多线 DNS、ARP 绑定防蹭网、VLAN、PPPoE 与 NAT/DMZ 端口映射</p>
       </div>
       <div class="page-actions">
         <a-button size="small" :loading="loading" @click="loadTab">刷新</a-button>
@@ -64,7 +64,12 @@
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 6px; border-top: 1px solid var(--ui-border-card); font-size: 11px; color: var(--ui-text-muted)">
               <span>点击查看详情</span>
-              <span>›</span>
+              <a-space :size="4" @click.stop>
+                <a-popconfirm :title="`确认重拨 ${w.name.toUpperCase()}？`" @confirm="reconnectWan(w.name)">
+                  <a-button size="small" type="text" style="padding: 0 4px; height: auto; font-size: 11px">重拨</a-button>
+                </a-popconfirm>
+                <span>›</span>
+              </a-space>
             </div>
           </div>
         </div>
@@ -276,6 +281,49 @@
             </template>
           </a-table>
         </template>
+
+        <template v-else-if="tab === 'arp'">
+          <div class="section-toolbar">
+            <div class="section-toolbar-left">
+              <span>ARP 绑定与防蹭网表</span>
+              <span class="section-count-badge tabular-nums">{{ filteredArp.length }}</span>
+            </div>
+            <a-input-search v-model:value="arpKeyword" placeholder="筛选 IP / MAC / 主机名" size="small" style="width: 240px" allow-clear />
+          </div>
+          <div class="flat-table-wrap">
+            <a-table :dataSource="filteredArp" :columns="arpCols" row-key="id" size="small" :pagination="{ pageSize: 15 }">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'bind_state'">
+                  <a-tag :color="Number(record.bind_type) > 0 ? 'green' : 'default'" style="margin: 0">
+                    {{ Number(record.bind_type) === 1 ? '已绑定' : Number(record.bind_type) === 2 ? '静态绑定' : '未绑定' }}
+                  </a-tag>
+                </template>
+                <template v-else-if="column.key === 'action'">
+                  <a-button v-if="Number(record.bind_type) === 0" size="small" type="primary" ghost @click="arpAction(record.id, 'up')">绑定</a-button>
+                  <a-button v-else size="small" @click="arpAction(record.id, 'down')">解绑</a-button>
+                </template>
+              </template>
+            </a-table>
+          </div>
+        </template>
+
+        <template v-else-if="tab === 'dns-replace'">
+          <div class="section-toolbar">
+            <div class="section-toolbar-left">
+              <span>多线路自定义 DNS（dns_replace）</span>
+              <span class="section-count-badge tabular-nums">{{ dnsReplaces.length }}</span>
+            </div>
+          </div>
+          <div class="flat-table-wrap">
+            <a-table :dataSource="dnsReplaces" :columns="dnsReplaceCols" row-key="id" size="small" :pagination="false">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'enabled'">
+                  <a-switch size="small" :checked="record.enabled === 'yes'" @change="(v: any) => dnsReplaceAction(record.id, v ? 'up' : 'down')" />
+                </template>
+              </template>
+            </a-table>
+          </div>
+        </template>
     </div>
 
     <!-- DHCP Static Modal -->
@@ -381,10 +429,12 @@ const primaryTabs = [
   { key: 'dhcp6', label: 'DHCPv6' },
   { key: 'vlan', label: 'VLAN' },
   { key: 'pppoe', label: 'PPPoE' },
+  { key: 'arp', label: 'ARP 绑定' },
+  { key: 'dns-replace', label: '多线 DNS' },
   { key: 'nat', label: 'NAT / 端口映射 / DMZ' },
 ]
 
-const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'dhcp6', 'vlan', 'pppoe', 'nat'], 'interfaces')
+const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'dhcp6', 'vlan', 'pppoe', 'arp', 'dns-replace', 'nat'], 'interfaces')
 const loading = ref(false)
 
 const sysBasic = ref<any>({})
@@ -413,7 +463,11 @@ const nicCols = [
 ]
 const dns = ref<any>({})
 const dhcpServices = ref<any[]>([])
+const dhcpPools = ref<any[]>([])
 const dhcpStatics = ref<any[]>([])
+const arpRows = ref<any[]>([])
+const arpKeyword = ref('')
+const dnsReplaces = ref<any[]>([])
 const dhcp6Clients = ref<any[]>([])
 const vlans = ref<any[]>([])
 const pppoe = ref<any>({})
@@ -479,6 +533,30 @@ const dhcpCols = [
   { title: 'DNS', customRender: ({ record }: any) => `${record.dns1 || '-'} / ${record.dns2 || '-'}` },
   { title: '剩余可用', dataIndex: 'available' },
 ]
+
+const arpCols = [
+  { title: 'IP 地址', dataIndex: 'ip_addr', width: 130 },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 155 },
+  { title: '接口', dataIndex: 'interface', width: 90 },
+  { title: '主机名 / 备注', customRender: ({ record }: any) => record.termname || record.tagname || record.comment || '—' },
+  { title: '绑定状态', key: 'bind_state', width: 105 },
+  { title: '操作', key: 'action', width: 95 },
+]
+
+const dnsReplaceCols = [
+  { title: '名称', customRender: ({ record }: any) => record.tagname || record.name || `DNS_${record.id}`, width: 140 },
+  { title: '出口接口', dataIndex: 'interface', width: 95 },
+  { title: '主 DNS', dataIndex: 'dns1' },
+  { title: '备 DNS', dataIndex: 'dns2' },
+  { title: '备注', dataIndex: 'comment' },
+  { title: '启用', key: 'enabled', width: 76 },
+]
+
+const filteredArp = computed(() => {
+  const kw = arpKeyword.value.trim().toLowerCase()
+  if (!kw) return arpRows.value
+  return arpRows.value.filter((r) => JSON.stringify(r).toLowerCase().includes(kw))
+})
 
 const dhcpStaticCols = [
   { title: '名称', dataIndex: 'tag' },
@@ -651,6 +729,15 @@ async function loadTab() {
       ])
       dhcpServices.value = pickArray(svcs)
       dhcpStatics.value = pickArray(statics, 'static_data').map((x, i) => ({ ...x, id: x.id || i }))
+      api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/dhcp-servers`, undefined, true)
+        .then((r) => { dhcpPools.value = pickArray(r) })
+        .catch(() => { dhcpPools.value = [] })
+    } else if (tab.value === 'arp') {
+      const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/arp`, { keyword: arpKeyword.value.trim() || undefined }, true).catch(() => ({}))
+      arpRows.value = pickArray(res).map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
+    } else if (tab.value === 'dns-replace') {
+      const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/dns-replace`, undefined, true).catch(() => ({}))
+      dnsReplaces.value = pickArray(res).map((x: any, i: number) => ({ ...x, id: x.id ?? i }))
     } else if (tab.value === 'dhcp6') {
       const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/dhcp6/clients`, undefined, true).catch(() => [])
       dhcp6Clients.value = pickArray(res).map((x: any, i: number) => ({ ...x, _k: x.id ?? x.mac ?? x.ip_addr ?? i }))
@@ -840,6 +927,35 @@ async function deleteDmz(id: any) {
   await api.v4Delete(store.activeRouterId, `/network/dmz/rules/${id}`)
   message.success('已删除 DMZ')
   loadTab()
+}
+
+async function reconnectWan(ifaceName: string) {
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/wan/reconnect`, { interface_id: ifaceName === 'wan2' ? 2 : 1 })
+    message.success(store.dryRun ? 'WAN 重拨演练完成' : `已发起 ${ifaceName.toUpperCase()} 重拨`)
+  } catch (e: any) {
+    message.error(e?.message || 'WAN 重拨失败')
+  }
+}
+
+async function arpAction(id: any, action: 'up' | 'down') {
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/arp/${encodeURIComponent(String(id))}/${action}`, {}, { silent: true })
+    message.success(store.dryRun ? 'ARP 绑定演练完成' : (action === 'up' ? '已启用 ARP 绑定' : '已解除 ARP 绑定'))
+    if (!store.dryRun) await loadTab()
+  } catch (e: any) {
+    message.error(e?.message || 'ARP 操作失败')
+  }
+}
+
+async function dnsReplaceAction(id: any, action: 'up' | 'down') {
+  try {
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/network/dns-replace/${encodeURIComponent(String(id))}/${action}`, {}, { silent: true })
+    message.success(store.dryRun ? '多线 DNS 演练完成' : '状态已更新')
+    if (!store.dryRun) await loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '操作失败')
+  }
 }
 
 watch(() => store.activeRouterId, loadTab)

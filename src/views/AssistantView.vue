@@ -405,6 +405,7 @@ const toolNameMap: Record<string, string> = {
   list_api_tokens: '查询 API Token',
   list_files: '浏览存储文件',
   list_packet_captures: '查询抓包任务',
+  list_arp_bindings: '查询 ARP 绑定',
   list_wol_devices: '查询 WOL 设备',
   get_health_score: '读取体检报告',
   block_client: '提议封禁终端',

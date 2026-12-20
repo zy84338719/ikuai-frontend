@@ -40,6 +40,13 @@
       <a-tabs v-model:activeKey="tab">
         <!-- Port Ledger -->
         <a-tab-pane key="ledger" tab="端口映射台账">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px">
+            <span style="font-size: 12.5px; color: var(--ui-text-muted)">受管 DNAT 规则实时同步路由器，创建时自动执行外网端口重叠冲突检测</span>
+            <a-space>
+              <a-button size="small" @click="router.push('/network?tab=nat')">完整 NAT/DMZ 配置 →</a-button>
+              <a-button size="small" type="primary" @click="openDnatModal()">+ 新增端口映射</a-button>
+            </a-space>
+          </div>
           <a-alert
             v-if="conflicts.length > 0"
             type="error"
@@ -58,6 +65,21 @@
               </template>
               <template v-else-if="column.key === 'managed'">
                 <a-tag :color="record.managed ? 'blue' : 'default'">{{ record.managed ? '受管台账' : '路由器原生' }}</a-tag>
+              </template>
+              <template v-else-if="column.key === 'enabled'">
+                <a-switch
+                  size="small"
+                  :checked="record.enabled !== 'no' && record.enabled !== false"
+                  @change="(v: any) => togglePortRule(record, Boolean(v))"
+                />
+              </template>
+              <template v-else-if="column.key === 'actions'">
+                <a-space size="small">
+                  <a-button size="small" type="text" @click="openDnatModal(record)">编辑</a-button>
+                  <a-popconfirm title="确认删除该端口映射？" @confirm="deletePortRule(record.id)">
+                    <a-button size="small" type="text" danger>删除</a-button>
+                  </a-popconfirm>
+                </a-space>
               </template>
             </template>
           </a-table>
@@ -143,17 +165,47 @@
         <a-form-item label="正文"><a-textarea v-model:value="annForm.content" :rows="4" /></a-form-item>
       </a-form>
     </a-modal>
+
+    <a-modal v-model:open="dnatModal" :title="editingDnatId ? '编辑受管端口映射' : '新增受管端口映射'" :confirm-loading="savingDnat" @ok="savePortRule">
+      <a-form layout="vertical">
+        <a-row :gutter="12">
+          <a-col :span="12"><a-form-item label="规则名称" required><a-input v-model:value="dnatForm.tagname" placeholder="如 web-https" /></a-form-item></a-col>
+          <a-col :span="12"><a-form-item label="归属账号"><a-input v-model:value="dnatForm.owner" placeholder="admin" /></a-form-item></a-col>
+        </a-row>
+        <a-row :gutter="12">
+          <a-col :span="8"><a-form-item label="外网接口"><a-input v-model:value="dnatForm.interface" placeholder="wan1" /></a-form-item></a-col>
+          <a-col :span="8">
+            <a-form-item label="协议">
+              <a-select v-model:value="dnatForm.protocol">
+                <a-select-option value="tcp">TCP</a-select-option>
+                <a-select-option value="udp">UDP</a-select-option>
+                <a-select-option value="tcp+udp">TCP+UDP</a-select-option>
+              </a-select>
+            </a-form-item>
+          </a-col>
+          <a-col :span="8"><a-form-item label="外网端口" required><a-input v-model:value="dnatForm.wan_port" placeholder="443 或 8000-8010" /></a-form-item></a-col>
+        </a-row>
+        <a-row :gutter="12">
+          <a-col :span="12"><a-form-item label="内网目标 IP" required><a-input v-model:value="dnatForm.lan_addr" placeholder="10.10.30.29" /></a-form-item></a-col>
+          <a-col :span="12"><a-form-item label="内网目标端口" required><a-input v-model:value="dnatForm.lan_port" placeholder="443" /></a-form-item></a-col>
+        </a-row>
+        <a-form-item label="备注"><a-input v-model:value="dnatForm.comment" /></a-form-item>
+        <a-checkbox v-model:checked="dnatForm.allow_conflict">允许覆盖外网端口重叠冲突告警 (allow_conflict)</a-checkbox>
+      </a-form>
+    </a-modal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
+const router = useRouter()
 const store = useAppStore()
 const tab = useTabQuery(['ledger', 'quotas', 'portal'], 'ledger')
 const loading = ref(false)
@@ -174,14 +226,31 @@ const annModal = ref(false)
 const editingAnnId = ref<number | null>(null)
 const annForm = reactive({ title: '', content: '' })
 
+const dnatModal = ref(false)
+const savingDnat = ref(false)
+const editingDnatId = ref<any>(null)
+const dnatForm = reactive({
+  tagname: '',
+  owner: 'admin',
+  interface: 'wan1',
+  protocol: 'tcp',
+  wan_port: '',
+  lan_addr: '',
+  lan_port: '',
+  comment: '',
+  enabled: true,
+  allow_conflict: false,
+})
+
 const ruleCols = [
   { title: '规则名称', customRender: ({ record }: any) => record.tagname || record.name || `PM_${record.id}` },
   { title: '外网入口', key: 'wan' },
   { title: '内网目标', key: 'lan' },
   { title: '协议', dataIndex: 'protocol', width: 85 },
   { title: '归属账号', dataIndex: 'owner', width: 100 },
-  { title: '台账状态', key: 'managed', width: 110 },
-  { title: '备注', dataIndex: 'comment' },
+  { title: '台账状态', key: 'managed', width: 105 },
+  { title: '启用', key: 'enabled', width: 70 },
+  { title: '操作', key: 'actions', width: 115 },
 ]
 
 const quotaCols = [
@@ -291,6 +360,59 @@ async function deleteAnn(id: number) {
 async function saveSite() {
   await api.put('/api/v1/portal/site', { ...site })
   message.success('站点配置已保存')
+}
+
+function openDnatModal(rec?: any) {
+  editingDnatId.value = rec?.id ?? null
+  dnatForm.tagname = rec?.tagname || rec?.name || ''
+  dnatForm.owner = rec?.owner && rec.owner !== 'router' ? rec.owner : 'admin'
+  dnatForm.interface = rec?.interface || 'wan1'
+  dnatForm.protocol = rec?.protocol || 'tcp'
+  dnatForm.wan_port = rec?.wan_port || ''
+  dnatForm.lan_addr = rec?.lan_addr || ''
+  dnatForm.lan_port = rec?.lan_port || ''
+  dnatForm.comment = rec?.comment || ''
+  dnatForm.enabled = rec ? rec.enabled !== 'no' && rec.enabled !== false : true
+  dnatForm.allow_conflict = false
+  dnatModal.value = true
+}
+
+async function savePortRule() {
+  if (!dnatForm.wan_port || !dnatForm.lan_addr || !dnatForm.lan_port) {
+    message.warning('请完整填写外网端口、内网 IP 与内网端口')
+    return
+  }
+  savingDnat.value = true
+  const rid = encodeURIComponent(store.activeRouterId)
+  try {
+    if (editingDnatId.value) {
+      await api.put(`/api/v1/ikuai/${rid}/port-mappings/${editingDnatId.value}`, { ...dnatForm }, { silent: true })
+      message.success('端口映射已更新')
+    } else {
+      await api.post(`/api/v1/ikuai/${rid}/port-mappings`, { ...dnatForm }, { silent: true })
+      message.success('受管端口映射已创建')
+    }
+    dnatModal.value = false
+    await loadAll()
+  } catch (e: any) {
+    message.error(e?.message || '保存端口映射失败（若存在冲突可勾选 allow_conflict）')
+  } finally {
+    savingDnat.value = false
+  }
+}
+
+async function togglePortRule(rec: any, enabled: boolean) {
+  const rid = encodeURIComponent(store.activeRouterId)
+  await api.patch(`/api/v1/ikuai/${rid}/port-mappings/${rec.id}`, { enabled })
+  message.success(enabled ? '已启用端口映射' : '已停用端口映射')
+  await loadAll()
+}
+
+async function deletePortRule(id: any) {
+  const rid = encodeURIComponent(store.activeRouterId)
+  await api.del(`/api/v1/ikuai/${rid}/port-mappings/${id}`)
+  message.success('端口映射已删除')
+  await loadAll()
 }
 
 watch(() => store.activeRouterId, loadAll)
