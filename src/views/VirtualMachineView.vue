@@ -103,15 +103,15 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-space wrap>
-              <a-button
-                v-if="Number(record.status) !== 1"
-                size="small"
-                type="primary"
-                @click="vmAction(record.id, 'up')"
-              >
+              <a-button v-if="Number(record.status) !== 1" size="small" type="primary" @click="vmAction(record.id, 'up')">
                 启动
               </a-button>
-              <a-button v-else size="small" @click="vmAction(record.id, 'down')">关机</a-button>
+              <template v-else>
+                <a-button size="small" @click="vmAction(record.id, 'down')">关机</a-button>
+                <a-popconfirm title="强制断电关机可能导致未落盘数据丢失，确认继续？" @confirm="vmAction(record.id, 'force-down')">
+                  <a-button size="small" danger>强关</a-button>
+                </a-popconfirm>
+              </template>
               <a-button size="small" @click="vmAction(record.id, 'restart')">重启</a-button>
               <a-button size="small" @click="openSnapshots(record)">快照</a-button>
               <a-button size="small" @click="openEditVm(record)">配置</a-button>

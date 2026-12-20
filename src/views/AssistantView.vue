@@ -311,11 +311,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { marked } from 'marked'
 import { message } from 'ant-design-vue'
 import { ArrowUpOutlined, AuditOutlined, BranchesOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { useAppStore } from '@/stores/app'
 import { api, sseChatStream } from '@/api/client'
+import { ensureMarkdown, renderMarkdownSync } from '@/utils/markdown'
 import PendingActionCard, { type PendingActionItem } from '@/components/PendingActionCard.vue'
 
 interface ToolTrace {
@@ -424,8 +424,10 @@ function toolLabel(name: string) {
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c))
 }
+const mdReady = ref(false)
 function md(s: string) {
-  return marked.parse(s || '', { async: false }) as string
+  void mdReady.value
+  return renderMarkdownSync(s)
 }
 function scrollBottom() {
   nextTick(() => {
@@ -660,8 +662,10 @@ async function steerCurrentRun() {
   message.success('转向指令已入队，将在当前安全点注入')
 }
 
-onMounted(() => {
+onMounted(async () => {
   document.title = 'AI 助手 · iKuai 路由器管理'
+  await ensureMarkdown()
+  mdReady.value = true
   loadAuditData()
 })
 </script>

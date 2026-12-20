@@ -73,6 +73,46 @@
       </template>
     </a-alert>
 
+    <!-- Proactive Health & Anomaly Alert Strip -->
+    <div v-if="activeAlerts.length > 0" style="display: flex; flex-direction: column; gap: 8px">
+      <a-alert
+        v-for="al in activeAlerts"
+        :key="al.key"
+        :type="al.level"
+        show-icon
+        :message="al.title"
+        :description="al.desc"
+        style="border-radius: 10px"
+      >
+        <template #action>
+          <a-button v-if="al.actionType === 'ai'" size="small" @click="store.openCopilotWithPrompt(al.aiPrompt || al.title)">
+            问 AI 排障
+          </a-button>
+          <a-button v-else-if="al.route" size="small" @click="router.push(al.route)">{{ al.actionLabel || '立即处理' }}</a-button>
+        </template>
+      </a-alert>
+    </div>
+
+    <!-- Proactive Health & Anomaly Alert Strip -->
+    <div v-if="activeAlerts.length > 0" style="display: flex; flex-direction: column; gap: 8px">
+      <a-alert
+        v-for="al in activeAlerts"
+        :key="al.key"
+        :type="al.level"
+        show-icon
+        :message="al.title"
+        :description="al.desc"
+        style="border-radius: 10px"
+      >
+        <template #action>
+          <a-button v-if="al.actionType === 'ai'" size="small" @click="store.openCopilotWithPrompt(al.aiPrompt || al.title)">
+            问 AI 排障
+          </a-button>
+          <a-button v-else-if="al.route" size="small" @click="router.push(al.route)">{{ al.actionLabel || '立即处理' }}</a-button>
+        </template>
+      </a-alert>
+    </div>
+
     <!-- 1. Row 1: 4 KPI Cards in ONE single horizontal row at >=1280px (exact original layout) -->
     <div class="stat-grid">
       <div class="stat-card">
@@ -339,6 +379,7 @@ const router = useRouter()
 const loading = ref(false)
 const checkingHealth = ref(false)
 const overview = ref<any>(null)
+const pendingAiCount = ref(0)
 const ifaceDrawerOpen = ref(false)
 const selectedIface = ref<any>(null)
 let timer: number | null = null
@@ -348,7 +389,11 @@ async function loadData() {
   if (!store.activeRouterId) return
   loading.value = true
   try {
-    overview.value = await api.get(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/overview`, undefined, true)
+    const rid = store.activeRouterId
+    overview.value = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true)
+    api.get<any[]>('/api/v1/agent/actions', { router_id: rid, status: 'pending' }, true)
+      .then((acts) => { pendingAiCount.value = Array.isArray(acts) ? acts.length : 0 })
+      .catch(() => { pendingAiCount.value = 0 })
   } catch {
     // Silent background refresh.
   } finally {
@@ -524,6 +569,51 @@ const clientsSummary = computed(() => {
   }
   const cs = overview.value?.clients_summary || {}
   return { total: Number(cs.total || 0), wired: Number(cs.wired || 0), wireless: Number(cs.wireless || 0) }
+})
+
+const activeAlerts = computed(() => {
+  const list: Array<{ key: string; level: 'error' | 'warning' | 'info'; title: string; desc: string; actionType?: string; aiPrompt?: string; route?: string; actionLabel?: string }> = []
+  if (store.activeRouterId && overview.value && !overview.value.online) {
+    list.push({
+      key: 'offline',
+      level: 'error',
+      title: `路由器 ${store.activeRouter?.comment || store.activeRouterId} 当前离线`,
+      desc: '无法获取实时遥测，请检查网络连通性或跨网 Agent 在线状态。',
+      route: '/settings?tab=routers',
+      actionLabel: '检查路由器',
+    })
+  }
+  if (Number(cpuTemp.value) >= 75) {
+    list.push({
+      key: 'temp-high',
+      level: 'warning',
+      title: `CPU 温度偏高（${cpuTemp.value}°C）`,
+      desc: '持续高温可能触发降频，建议检查机箱风道、风扇转速或查看高负载进程。',
+      actionType: 'ai',
+      aiPrompt: `当前路由器 CPU 温度 ${cpuTemp.value}°C，使用率 ${cpuPercent.value.toFixed(1)}%，帮我分析是否异常`,
+    })
+  }
+  if (cpuPercent.value >= 85 || memPercent.value >= 85) {
+    list.push({
+      key: 'load-high',
+      level: 'warning',
+      title: `系统资源高负载告警（CPU ${cpuPercent.value.toFixed(1)}% · 内存 ${memPercent.value.toFixed(0)}%）`,
+      desc: '检测到路由资源逼近阈值，建议查看 Top 流量终端与异常连接。',
+      actionType: 'ai',
+      aiPrompt: `路由器负载偏高（CPU ${cpuPercent.value.toFixed(1)}%，内存 ${memPercent.value.toFixed(0)}%），请帮我排查 Top 终端和原因`,
+    })
+  }
+  if (pendingAiCount.value > 0) {
+    list.push({
+      key: 'pending-ai',
+      level: 'info',
+      title: `有 ${pendingAiCount.value} 项 AI 提议变更等待人工确认`,
+      desc: '遵循安全护栏机制，所有写操作均需您人工审批后才会下发到路由器。',
+      route: '/assistant',
+      actionLabel: '前往审批',
+    })
+  }
+  return list
 })
 
 const interfaceList = computed(() => {

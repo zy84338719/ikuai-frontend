@@ -9,8 +9,15 @@
         <h1 style="margin: 4px 0 0; font-size: 24px; font-weight: 600">
           {{ store.activeRouter?.comment || store.activeRouter?.name || 'iKuai 路由器' }}
         </h1>
-        <div style="font-size: 13px; color: #9ca3af">
-          {{ versionStr }} · 运行 {{ uptimeHuman }}
+        <div style="font-size: 13px; color: #9ca3af; display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+          <span>{{ versionStr }} · 运行 {{ uptimeHuman }}</span>
+          <span
+            v-if="wallAlertBadge"
+            style="padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600"
+            :style="wallAlertBadge.danger ? { background: 'rgba(239,68,68,0.2)', color: '#f87171', border: '1px solid rgba(239,68,68,0.4)' } : { background: 'rgba(245,158,11,0.2)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.4)' }"
+          >
+            ▲ {{ wallAlertBadge.text }}
+          </span>
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
@@ -220,6 +227,15 @@ const kpiCards = computed(() => {
     { label: '内存使用率', value: `${parsePercent(mem.used).toFixed(1)}%`, hint: `可用 ${formatBytes(Number(mem.available || 0) * 1024)} · 运行 ${uptimeHuman.value}` },
     { label: '连接数', value: stream.connect_num ?? sys.value?.connection?.total ?? 0, hint: `TCP ${stream.tcp_connect_num ?? 0} · UDP ${stream.udp_connect_num ?? 0}` },
   ]
+})
+
+const wallAlertBadge = computed(() => {
+  const tempArr = Array.isArray(sys.value?.cputemp) ? sys.value.cputemp : []
+  const tempVal = tempArr.length > 0 ? Number(tempArr[0]) : Number(sys.value?.cputemp?.now || 0)
+  if (tempVal >= 75) return { danger: true, text: `CPU 高温 ${tempVal}°C` }
+  if (cpuStats.value.used >= 85) return { danger: true, text: `CPU 负载 ${cpuStats.value.used.toFixed(0)}%` }
+  if (tempVal >= 68) return { danger: false, text: `温度 ${tempVal}°C` }
+  return null
 })
 
 const interfaces = computed(() => {

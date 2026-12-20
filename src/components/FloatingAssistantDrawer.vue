@@ -121,14 +121,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { marked } from 'marked'
 import { RobotOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { useAppStore } from '@/stores/app'
 import { sseChatStream } from '@/api/client'
-import PendingActionCard, { type PendingActionItem } from '@/components/PendingActionCard.vue'
+import { ensureMarkdown, renderMarkdownSync } from '@/utils/markdown'
+import type { PendingActionItem } from '@/components/PendingActionCard.vue'
+
+const PendingActionCard = defineAsyncComponent(() => import('@/components/PendingActionCard.vue'))
 
 interface ToolTrace {
   id: string
@@ -195,8 +197,17 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c))
 }
 
+const mdReady = ref(false)
+watch(open, async (isOpen) => {
+  if (isOpen) {
+    await ensureMarkdown()
+    mdReady.value = true
+  }
+})
+
 function renderMd(s: string) {
-  return marked.parse(s || '', { async: false }) as string
+  void mdReady.value
+  return renderMarkdownSync(s)
 }
 
 function scrollBottom() {
