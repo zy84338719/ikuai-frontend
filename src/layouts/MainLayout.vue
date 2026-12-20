@@ -1,13 +1,12 @@
 <template>
   <a-config-provider :theme="{ algorithm: store.darkMode ? theme.darkAlgorithm : theme.defaultAlgorithm }">
     <div class="app-shell">
-      <!-- Borderless Sidebar matching original --ui-bg (#f2f3f4 / #0c0c0d) -->
-      <aside v-if="!isMobile" class="app-sidebar" :class="{ collapsed }">
-        <!-- Elevated White Rounded Router Switcher Card matching original -->
+      <!-- Fixed 208px Sidebar matching original: 8px top router card, 40px clean nav pills, footer Settings only -->
+      <aside v-if="!isMobile" class="app-sidebar">
         <div class="sidebar-top">
-          <a-popover v-if="!collapsed" trigger="click" placement="bottomLeft" overlay-class-name="router-picker-pop">
+          <a-popover trigger="click" placement="bottomLeft" overlay-class-name="router-picker-pop">
             <template #content>
-              <div style="min-width: 220px; display: flex; flex-direction: column; gap: 4px">
+              <div style="min-width: 224px; display: flex; flex-direction: column; gap: 4px">
                 <div
                   v-for="r in store.routers"
                   :key="r.name"
@@ -16,7 +15,7 @@
                   @click="onSwitchRouter(r.name)"
                 >
                   <div>
-                    <div style="font-weight: 500; font-size: 13px">{{ r.name }}</div>
+                    <div style="font-weight: 500; font-size: 13px">{{ r.comment || r.name }}</div>
                     <div style="font-size: 11px; color: var(--ui-text-muted)">
                       {{ r.mode === 'agent' ? '跨网 Agent 主动连入' : (r.base_url || '直连路由器') }}
                     </div>
@@ -26,29 +25,32 @@
                   </a-tag>
                 </div>
                 <a-divider style="margin: 6px 0" />
-                <a-button type="link" size="small" style="padding: 0" @click="router.push('/settings?tab=routers')">
-                  + 管理 / 添加路由器
-                </a-button>
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 4px">
+                  <a-button type="link" size="small" style="padding: 0" @click="router.push('/settings?tab=routers')">
+                    + 管理路由器
+                  </a-button>
+                  <a-button type="text" size="small" @click="store.setDarkMode(!store.darkMode)">
+                    <BulbOutlined /> {{ store.darkMode ? '浅色' : '深色' }}
+                  </a-button>
+                </div>
               </div>
             </template>
 
-            <div class="router-pill-card">
-              <div class="router-pill-icon">
-                <WifiOutlined />
-              </div>
-              <div class="router-pill-meta">
-                <div class="router-pill-name">{{ store.activeRouter?.comment || store.activeRouter?.name || '选择路由器' }}</div>
-                <div class="router-pill-sub">
+            <button type="button" class="router-pill-card">
+              <GlobalOutlined class="router-pill-icon" />
+              <span class="router-pill-meta">
+                <span class="router-pill-name">{{ routerCardTitle }}</span>
+                <span class="router-pill-sub">
                   <span
                     class="status-dot"
                     :style="{ background: store.activeRouter ? '#22c55e' : '#9ca3af' }"
                   />
                   <span>{{ store.activeRouter ? '在线' : '未选择' }}</span>
-                  <span v-if="activeRouterHost"> {{ activeRouterHost }}</span>
-                </div>
-              </div>
+                  <span v-if="activeRouterHost" style="overflow: hidden; text-overflow: ellipsis">{{ activeRouterHost }}</span>
+                </span>
+              </span>
               <SwapOutlined class="router-pill-swap" />
-            </div>
+            </button>
           </a-popover>
         </div>
 
@@ -58,11 +60,10 @@
             :key="item.key"
             class="nav-pill-item"
             :class="{ active: selectedKey === item.key }"
-            :title="collapsed ? item.label : ''"
             @click="onMenuClick(item.key)"
           >
             <component :is="item.icon" class="nav-icon" />
-            <span v-if="!collapsed" class="nav-label">{{ item.label }}</span>
+            <span class="nav-label">{{ item.label }}</span>
           </div>
         </nav>
 
@@ -70,31 +71,17 @@
           <div
             class="nav-pill-item"
             :class="{ active: selectedKey === 'settings' }"
-            :title="collapsed ? '设置' : ''"
             @click="onMenuClick('settings')"
           >
             <SettingOutlined class="nav-icon" />
-            <span v-if="!collapsed" class="nav-label">设置</span>
-          </div>
-          <div v-if="!collapsed" class="sidebar-footer-tools">
-            <a-tooltip :title="store.darkMode ? '浅色模式' : '深色模式'">
-              <button type="button" class="sidebar-icon-btn" @click="store.setDarkMode(!store.darkMode)">
-                <BulbOutlined />
-                <span>{{ store.darkMode ? '浅色' : '深色' }}</span>
-              </button>
-            </a-tooltip>
-            <a-tooltip :title="collapsed ? '展开侧栏' : '收起侧栏'">
-              <button type="button" class="sidebar-icon-btn" @click="collapsed = !collapsed">
-                <MenuFoldOutlined />
-              </button>
-            </a-tooltip>
+            <span class="nav-label">设置</span>
           </div>
         </div>
       </aside>
 
-      <!-- Inset Rounded Main Panel (18px radius matching original) -->
-      <div class="app-main-wrap" :class="{ mobile }">
-        <main class="app-main-pane">
+      <!-- Flush Main Panel starting at x=208px -->
+      <div class="app-main-wrap" :class="{ mobile: isMobile }">
+        <div class="app-main-inner">
           <div v-if="isMobile" class="mobile-top-bar">
             <a-select
               :value="store.activeRouterId"
@@ -112,10 +99,10 @@
             <a-button size="small" @click="router.push('/settings?tab=routers')">设置</a-button>
           </div>
           <router-view />
-        </main>
+        </div>
       </div>
 
-      <!-- Mobile Bottom Quick Navigation Bar (matching original) -->
+      <!-- Mobile Bottom Quick Navigation Bar -->
       <nav v-if="isMobile" class="mobile-bottom-nav">
         <div class="m-nav-item" :class="{ active: selectedKey === 'overview' }" @click="onMenuClick('overview')">
           <DashboardOutlined /><span>概览</span>
@@ -165,7 +152,6 @@ import {
   FundOutlined,
   GlobalOutlined,
   LaptopOutlined,
-  MenuFoldOutlined,
   NodeIndexOutlined,
   PoweroffOutlined,
   RobotOutlined,
@@ -173,7 +159,6 @@ import {
   SettingOutlined,
   SwapOutlined,
   ToolOutlined,
-  WifiOutlined,
 } from '@ant-design/icons-vue'
 import { useAppStore } from '@/stores/app'
 import { setStoredApiKey } from '@/api/client'
@@ -183,7 +168,6 @@ const store = useAppStore()
 const route = useRoute()
 const router = useRouter()
 
-const collapsed = ref(false)
 const isMobile = ref(false)
 const loginModal = ref(false)
 const apiKeyInput = ref('')
@@ -208,14 +192,22 @@ const navItems = [
 const selectedKey = computed(() => String(route.name || 'overview'))
 
 const activeRouterHost = computed(() => {
-  if (store.activeRouter?.name) return store.activeRouter.name
   const url = store.activeRouter?.base_url || ''
-  if (!url) return ''
-  try {
-    return new URL(url).hostname
-  } catch {
-    return ''
+  if (url) {
+    try {
+      return new URL(url).hostname
+    } catch {}
   }
+  return store.activeRouter?.name || ''
+})
+
+const routerCardTitle = computed(() => {
+  if (!store.activeRouter) return '选择路由器'
+  const host = activeRouterHost.value
+  if (host && host !== '127.0.0.1') {
+    return `${store.activeRouter.comment || store.activeRouter.name}（${host}）`
+  }
+  return store.activeRouter.comment || store.activeRouter.name
 })
 
 const routeMap: Record<string, string> = {
@@ -290,63 +282,56 @@ onBeforeUnmount(() => {
 }
 
 .app-sidebar {
-  width: 208px;
-  flex-shrink: 0;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--ui-sidebar-w, 208px);
+  z-index: 30;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 10px 10px 12px;
   background: var(--ui-bg);
-  transition: width 0.2s ease;
   user-select: none;
-}
-.app-sidebar.collapsed {
-  width: 64px;
-  align-items: center;
-  padding: 12px 8px;
 }
 
 .sidebar-top {
-  width: 100%;
-  margin-bottom: 10px;
+  padding: 8px 8px 0;
 }
 
-/* Original-matching elevated white router selector card */
+/* Original-matching 51px router switcher button */
 .router-pill-card {
+  width: 100%;
+  height: 51px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px 11px;
-  border-radius: 14px;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: var(--ui-bg-elevated);
   border: 1px solid var(--ui-border-card);
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  text-align: left;
+  transition: border-color 0.15s;
 }
 .router-pill-card:hover {
   border-color: var(--ui-primary);
 }
 .router-pill-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: rgba(0, 102, 255, 0.1);
-  color: var(--ui-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
+  font-size: 16px;
+  color: var(--ui-text-muted);
   flex-shrink: 0;
 }
 .router-pill-meta {
   flex: 1;
   min-width: 0;
+  display: block;
 }
 .router-pill-name {
-  font-size: 13px;
-  font-weight: 600;
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   color: var(--ui-text-highlighted);
-  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -355,12 +340,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 14px;
   color: var(--ui-text-muted);
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .status-dot {
   width: 6px;
@@ -391,27 +374,28 @@ onBeforeUnmount(() => {
 .sidebar-nav {
   flex: 1;
   overflow-y: auto;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-right: 2px;
+  gap: 4px;
 }
 
 .nav-pill-item {
+  height: 38px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
+  gap: 8px;
+  padding: 0 12px;
   border-radius: 11px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--ui-text-muted);
+  color: var(--ui-text);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
   white-space: nowrap;
 }
 .nav-pill-item:hover {
-  background: rgba(0, 102, 255, 0.06);
+  background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
 .nav-pill-item.active {
@@ -420,63 +404,12 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .nav-icon {
-  font-size: 15.5px;
+  font-size: 16px;
   flex-shrink: 0;
 }
 
 .sidebar-footer {
-  width: 100%;
-  padding-top: 8px;
-  margin-top: 6px;
-}
-
-.sidebar-footer-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px 0;
-}
-.sidebar-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: none;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 6px;
-}
-.sidebar-icon-btn:hover {
-  color: var(--ui-text-highlighted);
-  background: var(--ui-bg-elevated);
-}
-
-.app-main-wrap {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 10px 10px 0;
-  display: flex;
-}
-.app-main-wrap.mobile {
-  padding: 8px 8px 68px;
-}
-
-.app-main-pane {
-  flex: 1;
-  min-width: 0;
-  background: var(--ui-bg-content);
-  border: 1px solid var(--ui-border-card);
-  border-radius: var(--ui-radius-panel);
-  padding: 0 24px 28px;
-  overflow-x: clip;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-main-wrap.mobile .app-main-pane {
-  padding: 10px 16px 24px;
+  padding: 0 8px 8px;
 }
 
 .mobile-top-bar {

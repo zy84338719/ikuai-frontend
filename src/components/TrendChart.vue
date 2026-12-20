@@ -1,5 +1,5 @@
 <template>
-  <div ref="el" :style="{ width: '100%', height: height + 'px' }" />
+  <div ref="el" :style="{ width: '100%', height: height ? `${height}px` : '100%', minHeight: height ? `${height}px` : '160px', flex: height ? undefined : 1 }" />
 </template>
 
 <script setup lang="ts">
@@ -17,7 +17,7 @@ const props = withDefaults(
     height?: number
     dark?: boolean
   }>(),
-  { height: 180, dark: false }
+  { height: 0, dark: false }
 )
 
 const el = ref<HTMLDivElement | null>(null)

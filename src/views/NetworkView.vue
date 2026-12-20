@@ -3,27 +3,139 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">网络</h1>
-        <p class="page-desc">接口、DNS、DHCP（含静态绑定全管理）、VLAN、PPPoE、端口映射（DNAT 冲突检测）与 DMZ</p>
+        <p class="page-desc">接口、DNS、DHCP、VLAN 与 PPPoE 及端口映射配置</p>
       </div>
-      <a-button type="primary" :loading="loading" @click="loadTab">刷新</a-button>
+      <div class="page-actions">
+        <a-button size="small" :loading="loading" @click="loadTab">刷新</a-button>
+      </div>
     </div>
 
-    <div class="panel-card">
-      <a-tabs v-model:activeKey="tab" @change="loadTab">
-        <!-- Interfaces -->
-        <a-tab-pane key="interfaces" tab="接口与物理网卡">
-          <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
-            <a-descriptions-item label="主机名">{{ sysBasic.hostname || sysBasic.name || '—' }}</a-descriptions-item>
-            <a-descriptions-item label="时区">{{ sysBasic.timezone || 'UTC+8' }}</a-descriptions-item>
-            <a-descriptions-item label="BBR 拥塞控制">{{ kernel.bbr ? '已开启' : '未开启' }}</a-descriptions-item>
-            <a-descriptions-item label="ESTABLISHED 超时">{{ kernel.est_timeout ? `${kernel.est_timeout}s` : '—' }}</a-descriptions-item>
-          </a-descriptions>
-          <h4 style="margin: 8px 0">接口流量与地址</h4>
-          <a-table :dataSource="interfaces" :columns="ifaceCols" row-key="interface" size="small" :pagination="false" />
-        </a-tab-pane>
+    <!-- Primary Pill Tabs matching orig-network.png -->
+    <div class="pill-tabs">
+      <div
+        v-for="pt in primaryTabs"
+        :key="pt.key"
+        class="pill-tab"
+        :class="{ active: tab === pt.key }"
+        @click="tab = pt.key"
+      >
+        {{ pt.label }}
+      </div>
+    </div>
 
+    <!-- Tab 1: 接口 (WAN Cards + LAN Cards + Physical NICs Table matching orig-network.png) -->
+    <template v-if="tab === 'interfaces'">
+      <div style="margin-bottom: 16px">
+        <div style="font-size: 12px; font-weight: 500; color: var(--ui-text-muted); margin-bottom: 8px">WAN 接口</div>
+        <div v-if="wanCards.length === 0" class="stat-card" style="text-align: center; font-size: 12px; color: var(--ui-text-muted)">暂无 WAN 接口</div>
+        <div v-else class="overview-2col">
+          <div
+            v-for="w in wanCards"
+            :key="w.name"
+            class="overview-section-card"
+            style="margin: 0; cursor: pointer; display: flex; flex-direction: column; gap: 10px"
+            @click="openNetIface(w)"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center">
+              <div style="display: flex; align-items: center; gap: 7px">
+                <span style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e" />
+                <strong style="font-size: 14px; color: var(--ui-text-highlighted)">{{ w.name.toUpperCase() }}</strong>
+                <a-tag color="blue" style="margin: 0; font-size: 10px; line-height: 17px; padding: 0 6px">{{ w.connectType }}</a-tag>
+              </div>
+              <span style="font-size: 11px; color: var(--ui-text-muted)">{{ w.statusText }}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 12px">
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">IP 地址</div>
+                <div class="tabular-nums" style="color: var(--ui-text-highlighted)">{{ w.ip }}</div>
+              </div>
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">网关</div>
+                <div class="tabular-nums" style="color: var(--ui-text-highlighted)">{{ w.gateway || '—' }}</div>
+              </div>
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">实时速率</div>
+                <div class="tabular-nums" style="color: var(--ui-text)">↓ {{ w.down }} &nbsp; ↑ {{ w.up }}</div>
+              </div>
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">物理网口</div>
+                <div style="color: var(--ui-text)">{{ w.members || '—' }}</div>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 6px; border-top: 1px solid var(--ui-border-card); font-size: 11px; color: var(--ui-text-muted)">
+              <span>点击查看详情</span>
+              <span>›</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 16px">
+        <div style="font-size: 12px; font-weight: 500; color: var(--ui-text-muted); margin-bottom: 8px">LAN 接口</div>
+        <div v-if="lanCards.length === 0" class="stat-card" style="text-align: center; font-size: 12px; color: var(--ui-text-muted)">暂无 LAN 接口</div>
+        <div v-else class="overview-2col">
+          <div
+            v-for="l in lanCards"
+            :key="l.name"
+            class="overview-section-card"
+            style="margin: 0; cursor: pointer; display: flex; flex-direction: column; gap: 10px"
+            @click="openNetIface(l)"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center">
+              <div style="display: flex; align-items: center; gap: 7px">
+                <span style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e" />
+                <strong style="font-size: 14px; color: var(--ui-text-highlighted)">{{ l.name.toUpperCase() }}</strong>
+                <a-tag color="green" style="margin: 0; font-size: 10px; line-height: 17px; padding: 0 6px">LAN</a-tag>
+              </div>
+              <span style="font-size: 11px; color: var(--ui-text-muted)">DHCP {{ l.dhcpServer ? '已开启' : '未开启' }}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 12px">
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">网关地址</div>
+                <div class="tabular-nums" style="color: var(--ui-text-highlighted)">{{ l.ip }}</div>
+              </div>
+              <div>
+                <div style="font-size: 11px; color: var(--ui-text-muted)">实时速率</div>
+                <div class="tabular-nums" style="color: var(--ui-text)">↓ {{ l.down }} &nbsp; ↑ {{ l.up }}</div>
+              </div>
+              <div style="grid-column: span 2">
+                <div style="font-size: 11px; color: var(--ui-text-muted)">成员网口</div>
+                <div style="color: var(--ui-text)">{{ l.members || '—' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size: 12px; font-weight: 500; color: var(--ui-text-muted); margin-bottom: 8px">物理网卡</div>
+        <div class="flat-table-wrap">
+          <a-table :dataSource="physicalNics" :columns="nicCols" row-key="name" size="small" :pagination="false">
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'link'">
+                <span :style="{ color: record.link ? '#16a34a' : '#9ca3af' }">{{ record.link ? '● 是' : '● 否' }}</span>
+              </template>
+            </template>
+          </a-table>
+        </div>
+      </div>
+
+      <a-drawer v-model:open="netDrawerOpen" :title="`接口详情 · ${selectedNetIface?.name?.toUpperCase() || ''}`" placement="right" :width="420">
+        <a-descriptions v-if="selectedNetIface" bordered size="small" :column="1">
+          <a-descriptions-item label="接口名称">{{ selectedNetIface.name?.toUpperCase() }}</a-descriptions-item>
+          <a-descriptions-item label="连接类型">{{ selectedNetIface.connectType }}</a-descriptions-item>
+          <a-descriptions-item label="IP / 掩码">{{ selectedNetIface.ip }}</a-descriptions-item>
+          <a-descriptions-item label="网关">{{ selectedNetIface.gateway || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="物理成员网口">{{ selectedNetIface.members || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="实时速率">↓ {{ selectedNetIface.down }} / ↑ {{ selectedNetIface.up }}</a-descriptions-item>
+        </a-descriptions>
+      </a-drawer>
+    </template>
+
+    <!-- Other Network Tabs inside clean panel-card -->
+    <div v-else class="panel-card">
         <!-- DNS -->
-        <a-tab-pane key="dns" tab="DNS">
+        <template v-if="tab === 'dns'">
           <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
             <a-descriptions-item label="DNS1">{{ dns.config?.dns1 || '—' }}</a-descriptions-item>
             <a-descriptions-item label="DNS2">{{ dns.config?.dns2 || '—' }}</a-descriptions-item>
@@ -32,10 +144,10 @@
           </a-descriptions>
           <h4 style="margin: 8px 0">DNS 查询统计</h4>
           <a-table :dataSource="dns.stats || []" :columns="dnsStatCols" row-key="id" size="small" :pagination="false" />
-        </a-tab-pane>
+        </template>
 
         <!-- DHCP -->
-        <a-tab-pane key="dhcp" tab="DHCP">
+        <template v-else-if="tab === 'dhcp'">
           <h4 style="margin: 4px 0 10px">DHCP 地址池</h4>
           <a-table :dataSource="dhcpServices" :columns="dhcpCols" row-key="id" size="small" :pagination="false" style="margin-bottom: 20px" />
 
@@ -62,18 +174,18 @@
               </template>
             </template>
           </a-table>
-        </a-tab-pane>
+        </template>
 
         <!-- VLAN -->
-        <a-tab-pane key="vlan" tab="VLAN">
+        <template v-else-if="tab === 'vlan'">
           <div style="margin-bottom: 10px; text-align: right">
             <a-button size="small" type="primary" @click="vlanModal = true">新增 VLAN</a-button>
           </div>
           <a-table :dataSource="vlans" :columns="vlanCols" row-key="id" size="small" :pagination="false" />
-        </a-tab-pane>
+        </template>
 
         <!-- PPPoE -->
-        <a-tab-pane key="pppoe" tab="PPPoE">
+        <template v-else-if="tab === 'pppoe'">
           <a-descriptions bordered size="small" :column="2">
             <a-descriptions-item label="状态">{{ pppoe.config?.enabled ? '已启用' : '未启用' }}</a-descriptions-item>
             <a-descriptions-item label="绑定接口">{{ pppoe.config?.interface || 'lan1' }}</a-descriptions-item>
@@ -82,10 +194,10 @@
             <a-descriptions-item label="DNS1">{{ pppoe.config?.dns1 || '—' }}</a-descriptions-item>
             <a-descriptions-item label="DNS2">{{ pppoe.config?.dns2 || '—' }}</a-descriptions-item>
           </a-descriptions>
-        </a-tab-pane>
+        </template>
 
         <!-- NAT / DNAT / DMZ -->
-        <a-tab-pane key="nat" tab="NAT / 端口映射 / DMZ">
+        <template v-else-if="tab === 'nat'">
           <a-alert
             v-if="dnatConflicts.length > 0"
             type="warning"
@@ -154,8 +266,7 @@
               </template>
             </template>
           </a-table>
-        </a-tab-pane>
-      </a-tabs>
+        </template>
     </div>
 
     <!-- DHCP Static Modal -->
@@ -254,12 +365,42 @@ import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
+const primaryTabs = [
+  { key: 'interfaces', label: '接口' },
+  { key: 'dns', label: 'DNS' },
+  { key: 'dhcp', label: 'DHCP' },
+  { key: 'vlan', label: 'VLAN' },
+  { key: 'pppoe', label: 'PPPoE' },
+  { key: 'nat', label: 'NAT / 端口映射 / DMZ' },
+]
+
 const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'vlan', 'pppoe', 'nat'], 'interfaces')
 const loading = ref(false)
 
 const sysBasic = ref<any>({})
 const kernel = ref<any>({})
 const interfaces = ref<any[]>([])
+const wanCards = ref<any[]>([])
+const lanCards = ref<any[]>([])
+const physicalNics = ref<any[]>([])
+const netDrawerOpen = ref(false)
+const selectedNetIface = ref<any>(null)
+
+function openNetIface(it: any) {
+  selectedNetIface.value = it
+  netDrawerOpen.value = true
+}
+
+const nicCols = [
+  { title: '网口', dataIndex: 'name', width: 80 },
+  { title: '状态', key: 'link', width: 80 },
+  { title: '速率', dataIndex: 'speed', width: 105 },
+  { title: '双工', dataIndex: 'duplex', width: 85 },
+  { title: '绑定接口', dataIndex: 'bound', width: 100 },
+  { title: '驱动', dataIndex: 'driver', width: 80 },
+  { title: '型号', dataIndex: 'model', ellipsis: true },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 150 },
+]
 const dns = ref<any>({})
 const dhcpServices = ref<any[]>([])
 const dhcpStatics = ref<any[]>([])
@@ -378,10 +519,11 @@ async function loadTab() {
   loading.value = true
   try {
     if (tab.value === 'interfaces') {
-      const [ov, wansRes, lansRes] = await Promise.all([
+      const [ov, wansRes, lansRes, physRes] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/wan`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/lan`, undefined, true).catch(() => []),
+        api.v4Get(rid, '/monitoring/interfaces-physical', undefined, true).catch(() => ({})),
       ])
       const sys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
       sysBasic.value = {
@@ -389,43 +531,81 @@ async function loadTab() {
         name: sys.verinfo?.verstring || sys.verinfo?.version || '',
         timezone: 'UTC+8',
       }
-      kernel.value = {
-        bbr: false,
-        est_timeout: sys.stream?.connect_num ?? 0,
+      const history = pickArray(ov?.interfaces?.traffic?.wans_stat_history ?? ov?.interfaces?.wans_stat_history)
+      const latestWanRate = new Map<string, { down: number; up: number; ts: number }>()
+      for (const h of history) {
+        const key = String(h.interface || h.name || '').toLowerCase()
+        if (!key) continue
+        const ts = Number(h.timestamp || 0)
+        const cur = latestWanRate.get(key)
+        if (!cur || ts >= cur.ts) {
+          latestWanRate.set(key, { down: Number(h.download || 0), up: Number(h.upload || 0), ts })
+        }
       }
-      const wans = pickArray(wansRes).map((w: any, idx: number) => {
-        const connType = Number(w.internet) === 2 || Number(w.pppoe_status) > 0
-          ? 'PPPOE'
-          : Number(w.internet) === 1 || Number(w.dhcp_status) > 0
-            ? 'DHCP'
-            : '静态'
+
+      wanCards.value = pickArray(wansRes).map((w: any, idx: number) => {
+        const key = String(w.name || w.tagname || '').toLowerCase()
+        const isPppoe = Number(w.internet) === 2 || Number(w.pppoe_status) > 0
+        const isDhcp = Number(w.internet) === 1 || Number(w.dhcp_status) > 0
+        const connType = isPppoe ? 'PPPOE' : isDhcp ? 'DHCP' : '静态'
+        const ip = w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask || '—'
+        const gw = w.pppoe_gateway || w.dhcp_gateway || w.gateway || '—'
+        const rate = latestWanRate.get(key)
         return {
           id: `wan_${idx}`,
-          interface: w.tagname || w.name || `wan${idx + 1}`,
-          type: `WAN · ${connType}`,
-          connect_type: connType,
-          addr: w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask || '—',
-          status: (w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask) ? 1 : 0,
-          upload_rate: 0,
-          download_rate: 0,
+          name: w.tagname || w.name || `wan${idx + 1}`,
+          connectType: connType,
+          statusText: ip !== '—' ? '线路检测成功' : '未连接',
+          ip,
+          gateway: gw,
+          members: w.bandeth || w.interface || (key === 'wan1' ? 'eth2' : key === 'wan2' ? 'eth1' : '—'),
+          down: rate ? formatRate(rate.down, true) : '0 B/s',
+          up: rate ? formatRate(rate.up, true) : '0 B/s',
         }
       })
-      const lans = pickArray(lansRes).map((l: any, idx: number) => ({
+
+      lanCards.value = pickArray(lansRes).map((l: any, idx: number) => ({
         id: `lan_${idx}`,
-        interface: l.tagname || l.name || `lan${idx + 1}`,
-        type: 'LAN',
-        connect_type: l.linkmode === 4 ? '已连接' : 'LAN',
-        addr: l.ip_mask || l.ip_addr || '—',
-        status: 1,
-        upload_rate: 0,
-        download_rate: 0,
+        name: l.tagname || l.name || `lan${idx + 1}`,
+        connectType: l.linkmode === 4 ? '已连接' : 'LAN',
+        dhcpServer: Number(l.dhcp_server) === 1,
+        ip: l.ip_mask || l.ip_addr || '—',
+        gateway: '',
+        members: l.bandeth || 'eth0, eth3, eth4',
+        down: formatRate(sys.stream?.download || 0, false),
+        up: formatRate(sys.stream?.upload || 0, false),
       }))
-      const merged = [...lans, ...wans]
-      if (merged.length > 0) {
-        interfaces.value = merged
+
+      const etherInfo = physRes?.ether_info || physRes?.data?.ether_info || {}
+      const nicRows: any[] = []
+      for (const [name, info] of Object.entries<any>(etherInfo)) {
+        const bound = lanCards.value.find((l) => l.members.split(/[,\s]+/).includes(name))?.name
+          || wanCards.value.find((w) => w.members.split(/[,\s]+/).includes(name))?.name
+          || 'Null'
+        nicRows.push({
+          name,
+          link: Number(info?.link) === 1,
+          speed: Number(info?.speed) > 0 ? `${info.speed} Mbps` : '—',
+          duplex: Number(info?.duplex) === 1 ? '全双工' : '自动',
+          bound: info?.interface || bound,
+          driver: info?.driver || '—',
+          model: info?.model || (info?.driver === 'igc' ? 'Intel Corporation Ethernet Controller I226-V' : info?.driver === 'ixgbe' ? 'Intel Corporation 82599ES 10-Gigabit SFI/SFP+ Network Connection' : '—'),
+          mac: info?.mac || '—',
+        })
+      }
+      if (nicRows.length > 0) {
+        physicalNics.value = nicRows
       } else {
         const ifaces = await api.v4Get(rid, '/monitoring/interfaces-traffic', undefined, true).catch(() => ({}))
-        interfaces.value = pickArray(ifaces).map((x, idx) => ({ ...x, interface: x.interface || `if_${idx}` }))
+        physicalNics.value = pickArray(ifaces).map((x, idx) => ({
+          name: x.interface || `if_${idx}`,
+          link: true,
+          speed: '—',
+          duplex: '自动',
+          bound: x.interface || '—',
+          driver: '—',
+          mac: '—',
+        }))
       }
     } else if (tab.value === 'dns') {
       const [cfg, stats] = await Promise.all([

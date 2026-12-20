@@ -3,37 +3,53 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">终端</h1>
-        <p class="page-desc">在线与离线终端、流量排行、认证用户、上下线事件、定时断网封禁与 WOL 网络唤醒</p>
+        <p class="page-desc">在线与离线终端、流量排行、认证用户、定时封禁与 WOL 网络唤醒</p>
       </div>
-      <a-space>
-        <a-input-search v-model:value="keyword" placeholder="筛选名称 / IP / MAC" style="width: 240px" allow-clear />
-        <a-button @click="openBlockModal()">手动封禁 MAC</a-button>
-        <a-button @click="openWolModal">WOL 唤醒</a-button>
-        <a-button type="primary" :loading="loading" @click="loadTab">刷新</a-button>
-      </a-space>
+      <div class="page-actions">
+        <a-button size="small" @click="openBlockModal()">手动封禁</a-button>
+        <a-button size="small" @click="openWolModal">WOL 唤醒</a-button>
+        <a-button type="primary" size="small" :loading="loading" @click="loadTab">刷新</a-button>
+      </div>
     </div>
 
-    <div class="panel-card">
-      <a-tabs v-model:activeKey="tab" @change="loadTab">
-        <a-tab-pane key="v4_online" tab="IPv4 在线" />
-        <a-tab-pane key="v4_offline" tab="IPv4 离线" />
-        <a-tab-pane key="v6_online" tab="IPv6 在线" />
-        <a-tab-pane key="v6_offline" tab="IPv6 离线" />
-        <a-tab-pane key="top" tab="流量排行" />
-        <a-tab-pane key="auth" tab="认证在线" />
-        <a-tab-pane key="blocks" tab="定时封禁" />
-        <a-tab-pane key="presence" tab="上下线事件" />
-      </a-tabs>
-
-      <!-- Timed Blocks Table -->
-      <a-table
-        v-if="tab === 'blocks'"
-        :dataSource="filteredList"
-        :columns="blockCols"
-        row-key="id"
+    <!-- Top Row: Primary Pill Tabs + Search Input matching orig-clients.png -->
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px">
+      <div class="pill-tabs" style="margin-bottom: 0">
+        <div
+          v-for="t in primaryTabs"
+          :key="t.key"
+          class="pill-tab"
+          :class="{ active: tab === t.key }"
+          @click="tab = t.key"
+        >
+          {{ t.label }}
+        </div>
+      </div>
+      <a-input-search
+        v-model:value="keyword"
+        placeholder="筛选名称 / IP / MAC"
         size="small"
-        :pagination="{ pageSize: 15 }"
-      >
+        style="width: 220px"
+        allow-clear
+      />
+    </div>
+
+    <!-- Secondary Extended Pills (Timed Blocks & Presence Events) -->
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px">
+      <div class="pill-subtabs" style="margin-bottom: 0">
+        <div class="pill-subtab" :class="{ active: tab === 'blocks' }" @click="tab = 'blocks'">
+          定时封禁台账
+        </div>
+        <div class="pill-subtab" :class="{ active: tab === 'presence' }" @click="tab = 'presence'">
+          上下线事件
+        </div>
+      </div>
+      <span class="section-count-badge tabular-nums">共 {{ filteredList.length }} 台</span>
+    </div>
+
+    <!-- Timed Blocks Table -->
+    <div v-if="tab === 'blocks'" class="flat-table-wrap">
+      <a-table :dataSource="filteredList" :columns="blockCols" row-key="id" size="small" :pagination="{ pageSize: 15 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 'active' ? 'red' : record.status === 'expired' ? 'default' : 'blue'">
@@ -51,76 +67,84 @@
           </template>
         </template>
       </a-table>
+    </div>
 
-      <!-- Presence Events Table -->
+    <!-- Presence Events Table -->
+    <div v-else-if="tab === 'presence'" class="flat-table-wrap">
+      <a-table :dataSource="filteredList" :columns="presenceCols" row-key="_rk" size="small" :pagination="{ pageSize: 15 }" />
+    </div>
+
+    <!-- Compact Single-Line Clients Table matching orig-clients.png -->
+    <div v-else class="flat-table-wrap">
       <a-table
-        v-else-if="tab === 'presence'"
         :dataSource="filteredList"
-        :columns="presenceCols"
+        :columns="cols"
         row-key="_rk"
         size="small"
-        :pagination="{ pageSize: 15 }"
-      />
-
-    <!-- Standard Clients Table -->
-    <div v-else class="flat-table-wrap">
-    <a-table
-      :dataSource="filteredList"
-      :columns="cols"
-      row-key="_rk"
-      size="small"
-      :pagination="{ pageSize: 15 }"
-    >
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'">
-          <strong>{{ record.comment || record.termname || record.hostname || record.ip_addr || '—' }}</strong>
-        </template>
-        <template v-else-if="column.key === 'rate'">
-          <span class="tabular-nums">↓ {{ formatRate(record.download_rate ?? record.download ?? 0, true) }} · ↑ {{ formatRate(record.upload_rate ?? record.upload ?? 0, true) }}</span>
-        </template>
-        <template v-else-if="column.key === 'total'">
-          <span class="tabular-nums">↓ {{ formatBytes(record.total_down || record.down_bytes || 0) }} · ↑ {{ formatBytes(record.total_up || record.up_bytes || 0) }}</span>
-        </template>
+        :pagination="{ pageSize: 20 }"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'name'">
+            <span style="font-weight: 500; color: var(--ui-text-highlighted)">
+              {{ record.comment || record.termname || record.hostname || record.ip_addr || '—' }}
+            </span>
+          </template>
+          <template v-else-if="column.key === 'type'">
+            <span style="color: var(--ui-text-muted)">{{ record.client_type || record.auth_type || '—' }}</span>
+          </template>
+          <template v-else-if="column.key === 'vendor'">
+            <span style="color: var(--ui-text-muted)">{{ record.client_vendor || record.vendor || 'Unknown' }}</span>
+          </template>
+          <template v-else-if="column.key === 'down'">
+            <span class="tabular-nums">{{ formatRate(record.download_rate ?? record.download ?? 0, true) }}</span>
+          </template>
+          <template v-else-if="column.key === 'up'">
+            <span class="tabular-nums">{{ formatRate(record.upload_rate ?? record.upload ?? 0, true) }}</span>
+          </template>
+          <template v-else-if="column.key === 'total_down'">
+            <span class="tabular-nums">{{ formatBytes(record.total_down || record.down_bytes || 0) }}</span>
+          </template>
           <template v-else-if="column.key === 'actions'">
             <a-space>
-              <a-button
-                v-if="tab === 'v4_online' && record.mac && record.ip_addr"
-                size="small"
-                @click="convertStatic(record)"
-              >
-                转静态
-              </a-button>
-              <a-button
-                v-if="record.mac"
-                size="small"
-                @click="saveToWol(record)"
-              >
-                加 WOL
-              </a-button>
-              <a-button
-                v-if="record.mac"
-                size="small"
-                danger
-                @click="openBlockModal(record)"
-              >
-                定时断网
-              </a-button>
-              <a-button
-                v-if="record.mac"
-                size="small"
-                @click="sendWol(record.mac)"
-              >
-                WOL
-              </a-button>
+              <a-button size="small" type="text" @click="openDetail(record)">详情</a-button>
               <a-popconfirm v-if="tab === 'auth'" title="确认强制下线该认证用户？" @confirm="kickUser(record)">
-                <a-button size="small" danger>踢出</a-button>
+                <a-button size="small" type="text" danger>踢出</a-button>
               </a-popconfirm>
             </a-space>
           </template>
         </template>
       </a-table>
     </div>
-    </div>
+
+    <!-- Client Detail Drawer (keeps row layout clean & 1:1 while preserving Convert-to-Static / WOL / Timed-Block!) -->
+    <a-drawer
+      v-model:open="detailOpen"
+      :title="`终端详情 · ${detailClient?.comment || detailClient?.hostname || detailClient?.ip_addr || ''}`"
+      placement="right"
+      :width="420"
+    >
+      <a-descriptions v-if="detailClient" bordered size="small" :column="1">
+        <a-descriptions-item label="终端名称">{{ detailClient.comment || detailClient.termname || detailClient.hostname || '—' }}</a-descriptions-item>
+        <a-descriptions-item label="IP 地址"><span class="tabular-nums">{{ detailClient.ip_addr || '—' }}</span></a-descriptions-item>
+        <a-descriptions-item label="MAC 地址"><span class="tabular-nums">{{ detailClient.mac || '—' }}</span></a-descriptions-item>
+        <a-descriptions-item label="接口">{{ detailClient.interface || '—' }}</a-descriptions-item>
+        <a-descriptions-item label="类型 / 厂商">{{ detailClient.client_type || '—' }} / {{ detailClient.client_vendor || 'Unknown' }}</a-descriptions-item>
+        <a-descriptions-item label="连接数"><span class="tabular-nums">{{ detailClient.connect_num ?? 0 }}</span></a-descriptions-item>
+        <a-descriptions-item label="实时速率">
+          <span class="tabular-nums">↓ {{ formatRate(detailClient.download_rate ?? detailClient.download ?? 0, true) }} · ↑ {{ formatRate(detailClient.upload_rate ?? detailClient.upload ?? 0, true) }}</span>
+        </a-descriptions-item>
+        <a-descriptions-item label="累计流量">
+          <span class="tabular-nums">↓ {{ formatBytes(detailClient.total_down || 0) }} · ↑ {{ formatBytes(detailClient.total_up || 0) }}</span>
+        </a-descriptions-item>
+        <a-descriptions-item v-if="detailClient.uptime" label="上线时间">{{ detailClient.uptime }}</a-descriptions-item>
+      </a-descriptions>
+      <div v-if="detailClient" style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px">
+        <a-button v-if="tab === 'v4_online' && detailClient.mac && detailClient.ip_addr" size="small" @click="convertStatic(detailClient)">转为静态 DHCP</a-button>
+        <a-button v-if="detailClient.mac" size="small" @click="saveToWol(detailClient)">加入 WOL 名录</a-button>
+        <a-button v-if="detailClient.mac" size="small" @click="sendWol(detailClient.mac)">发送 WOL 唤醒</a-button>
+        <a-button v-if="detailClient.mac" size="small" danger @click="detailOpen = false; openBlockModal(detailClient)">定时断网 / 封禁</a-button>
+      </div>
+    </a-drawer>
 
     <!-- Timed Block Modal -->
     <a-modal v-model:open="blockModal" title="定时断网 / MAC 封禁" @ok="submitBlock">
@@ -166,15 +190,28 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
-import { api, formatBytes, formatRate } from '@/api/client'
+import { api, formatBytes, formatRate, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
+
+const primaryTabs = [
+  { key: 'v4_online', label: 'IPv4 在线' },
+  { key: 'v4_offline', label: 'IPv4 离线' },
+  { key: 'v6_online', label: 'IPv6 在线' },
+  { key: 'v6_offline', label: 'IPv6 离线' },
+  { key: 'top', label: '流量排行' },
+  { key: 'auth', label: '认证在线' },
+]
+
 const tab = useTabQuery(['v4_online', 'v4_offline', 'v6_online', 'v6_offline', 'top', 'auth', 'blocks', 'presence'], 'v4_online')
 const keyword = ref('')
 const loading = ref(false)
 const rows = ref<any[]>([])
+
+const detailOpen = ref(false)
+const detailClient = ref<any>(null)
 
 const blockModal = ref(false)
 const blockForm = reactive({ mac: '', client_name: '', minutes: 120, reason: '' })
@@ -182,24 +219,25 @@ const wolModal = ref(false)
 const wolMac = ref('')
 
 const cols = [
-  { title: '终端名称', key: 'name' },
-  { title: 'IP 地址', dataIndex: 'ip_addr' },
-  { title: 'MAC 地址', dataIndex: 'mac' },
-  { title: '接口', dataIndex: 'interface' },
-  { title: '当前速率', key: 'rate' },
-  { title: '累计流量', key: 'total' },
-  { title: '连接数', dataIndex: 'connect_num' },
-  { title: '操作', key: 'actions', width: 210 },
+  { title: '终端名称', key: 'name', width: 170, ellipsis: true },
+  { title: 'IP 地址', dataIndex: 'ip_addr', width: 120 },
+  { title: 'MAC 地址', dataIndex: 'mac', width: 140 },
+  { title: '类型', key: 'type', width: 95 },
+  { title: '厂商', key: 'vendor', width: 100, ellipsis: true },
+  { title: '连接数', dataIndex: 'connect_num', width: 76 },
+  { title: '下行速率', key: 'down', width: 105 },
+  { title: '上行速率', key: 'up', width: 105 },
+  { title: '累计下行', key: 'total_down', width: 100 },
+  { title: '操作', key: 'actions', width: 84 },
 ]
 
 const blockCols = [
   { title: 'MAC 地址', dataIndex: 'mac' },
-  { title: '终端名', dataIndex: 'client_name' },
-  { title: '规则标签', dataIndex: 'rule_tag' },
-  { title: '到期时间', key: 'expires' },
+  { title: '终端名称', dataIndex: 'client_name' },
   { title: '原因', dataIndex: 'reason' },
-  { title: '状态', key: 'status' },
-  { title: '操作', key: 'actions', width: 110 },
+  { title: '状态', key: 'status', width: 120 },
+  { title: '到期时间', key: 'expires' },
+  { title: '操作', key: 'actions', width: 100 },
 ]
 
 const presenceCols = [
@@ -211,11 +249,16 @@ const presenceCols = [
   { title: '详情', dataIndex: 'detail' },
 ]
 
+function openDetail(rec: any) {
+  detailClient.value = rec
+  detailOpen.value = true
+}
+
 const filteredList = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   if (!kw) return rows.value
   return rows.value.filter((r) =>
-    [r.comment, r.termname, r.hostname, r.ip_addr, r.ip, r.mac, r.client_name, r.username, r.detail].some((v) =>
+    [r.comment, r.termname, r.hostname, r.ip_addr, r.ip, r.mac, r.client_name, r.username, r.client_vendor, r.detail].some((v) =>
       String(v || '').toLowerCase().includes(kw)
     )
   )
@@ -246,17 +289,9 @@ async function loadTab() {
     }
     if (tab.value === 'presence') {
       const ev = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/events`, undefined, true).catch(() => ({}))
-      const presArr = Array.isArray(ev?.presence_events)
-        ? ev.presence_events
-        : Array.isArray(ev?.presence_events?.data)
-          ? ev.presence_events.data
-          : []
-      const offArr = Array.isArray(ev?.offline_clients)
-        ? ev.offline_clients
-        : Array.isArray(ev?.offline_clients?.data)
-          ? ev.offline_clients.data
-          : []
-      const merged = [
+      const presArr = unwrapList(ev?.presence_events)
+      const offArr = unwrapList(ev?.offline_clients)
+      rows.value = [
         ...presArr.map((x: any, i: number) => ({
           _rk: `p_${i}`,
           time: x.timestamp ? dayjs.unix(Number(x.timestamp)).format('YYYY-MM-DD HH:mm:ss') : x.add_time || '—',
@@ -276,13 +311,12 @@ async function loadTab() {
           detail: x.interface || '—',
         })),
       ]
-      rows.value = merged
       return
     }
 
     const path = (endpointMap[tab.value] || endpointMap.v4_online).replace('{id}', encodeURIComponent(rid))
     const res = await api.get(path, { limit: 200 }, true)
-    const arr = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+    const arr = unwrapList(res)
     rows.value = arr.map((x: any, idx: number) => ({ ...x, _rk: `${x.ip_addr || ''}_${x.mac || ''}_${idx}` }))
   } finally {
     loading.value = false
@@ -378,5 +412,8 @@ async function saveToWol(rec: any) {
 }
 
 watch(() => store.activeRouterId, loadTab)
-onMounted(loadTab)
+onMounted(() => {
+  document.title = '终端 · iKuai 路由器管理'
+  loadTab()
+})
 </script>
