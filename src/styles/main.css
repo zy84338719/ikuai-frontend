@@ -197,7 +197,7 @@ body,
   background: var(--ui-bg-card);
   border: 1px solid var(--ui-border-card);
   border-radius: var(--ui-radius-card);
-  padding: 12px 14px;
+  padding: 10px 14px;
 }
 
 .panel-card {
@@ -208,7 +208,7 @@ body,
   background: var(--ui-bg-card);
   border: 1px solid var(--ui-border-card);
   border-radius: var(--ui-radius-card);
-  padding: 12px 14px;
+  padding: 11px 14px;
   margin-bottom: 10px;
 }
 

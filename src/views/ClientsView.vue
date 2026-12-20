@@ -62,25 +62,25 @@
         :pagination="{ pageSize: 15 }"
       />
 
-      <!-- Standard Clients Table -->
-      <a-table
-        v-else
-        :dataSource="filteredList"
-        :columns="cols"
-        row-key="_rk"
-        size="small"
-        :pagination="{ pageSize: 15 }"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'">
-            <strong>{{ record.comment || record.termname || record.hostname || record.ip_addr || '—' }}</strong>
-          </template>
-          <template v-else-if="column.key === 'rate'">
-            <span class="tabular-nums">↓ {{ formatRate(record.download_rate || 0, true) }} · ↑ {{ formatRate(record.upload_rate || 0, true) }}</span>
-          </template>
-          <template v-else-if="column.key === 'total'">
-            <span class="tabular-nums">↓ {{ formatBytes(record.download || 0) }} · ↑ {{ formatBytes(record.upload || 0) }}</span>
-          </template>
+    <!-- Standard Clients Table -->
+    <div v-else class="flat-table-wrap">
+    <a-table
+      :dataSource="filteredList"
+      :columns="cols"
+      row-key="_rk"
+      size="small"
+      :pagination="{ pageSize: 15 }"
+    >
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'name'">
+          <strong>{{ record.comment || record.termname || record.hostname || record.ip_addr || '—' }}</strong>
+        </template>
+        <template v-else-if="column.key === 'rate'">
+          <span class="tabular-nums">↓ {{ formatRate(record.download_rate ?? record.download ?? 0, true) }} · ↑ {{ formatRate(record.upload_rate ?? record.upload ?? 0, true) }}</span>
+        </template>
+        <template v-else-if="column.key === 'total'">
+          <span class="tabular-nums">↓ {{ formatBytes(record.total_down || record.down_bytes || 0) }} · ↑ {{ formatBytes(record.total_up || record.up_bytes || 0) }}</span>
+        </template>
           <template v-else-if="column.key === 'actions'">
             <a-space>
               <a-button
@@ -119,6 +119,7 @@
           </template>
         </template>
       </a-table>
+    </div>
     </div>
 
     <!-- Timed Block Modal -->

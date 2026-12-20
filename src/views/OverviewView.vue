@@ -12,7 +12,7 @@
           <span>{{ overview?.online ? '在线' : '离线' }}</span>
           <span v-if="sys.hostname"> · {{ sys.hostname }}</span>
           <span v-else-if="store.activeRouter?.name"> · {{ store.activeRouter.name }}</span>
-          <span v-if="sys.verinfo"> · {{ sys.verinfo }}</span>
+          <span v-if="verText"> · {{ verText }}</span>
           <span v-if="overview?.updated_at"> · 更新于 {{ formatTime(overview.updated_at) }}</span>
         </p>
       </div>
@@ -135,7 +135,7 @@
           <span>CPU（1 小时）</span>
           <span class="tabular-nums" style="font-size: 13px">{{ cpuPercent.toFixed(1) }}%</span>
         </div>
-        <TrendChart :height="154" :dark="store.darkMode" :option="cpuChartOpt" />
+        <TrendChart :height="122" :dark="store.darkMode" :option="cpuChartOpt" />
       </div>
 
       <!-- Col 3: Memory (1h) -->
@@ -144,7 +144,7 @@
           <span>内存（1 小时）</span>
           <span class="tabular-nums" style="font-size: 13px">{{ memPercent.toFixed(0) }}%</span>
         </div>
-        <TrendChart :height="154" :dark="store.darkMode" :option="memChartOpt" />
+        <TrendChart :height="122" :dark="store.darkMode" :option="memChartOpt" />
       </div>
 
       <!-- Col 4: Temp (1h) -->
@@ -153,7 +153,7 @@
           <span>温度（1 小时）</span>
           <span class="tabular-nums" style="font-size: 13px">{{ cpuTemp }}°C</span>
         </div>
-        <TrendChart :height="154" :dark="store.darkMode" :option="tempChartOpt" />
+        <TrendChart :height="122" :dark="store.darkMode" :option="tempChartOpt" />
       </div>
     </div>
 
@@ -367,30 +367,78 @@ function stopPolling() {
 }
 
 const sys = computed(() => {
-  const list = unwrapList(overview.value?.system)
-  if (list.length > 0 && typeof list[0] === 'object') return list[0]
   const raw = overview.value?.system
-  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  if (!raw) return {}
+  const base = Array.isArray(raw) ? raw[0] : raw?.data ? (Array.isArray(raw.data) ? raw.data[0] : raw.data) : raw
+  if (base?.sysinfo && typeof base.sysinfo === 'object') return base.sysinfo
+  return base || {}
 })
 
+const verText = computed(() => {
+  const v = sys.value?.verinfo
+  if (!v) return ''
+  if (typeof v === 'string') return v
+  return v.verstring || v.version || ''
+})
+
+function parsePct(v: unknown): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string') {
+    const n = Number.parseFloat(v.replace('%', '').trim())
+    return Number.isFinite(n) ? n : 0
+  }
+  return 0
+}
+
+function avgNum(v: unknown): number {
+  if (Array.isArray(v)) {
+    const nums = v.map((x) => Number.parseFloat(String(x ?? '').replace('%', '').trim())).filter((n) => Number.isFinite(n))
+    if (nums.length === 0) return 0
+    return nums.reduce((a, b) => a + b, 0) / nums.length
+  }
+  const n = Number.parseFloat(String(v ?? '').replace('%', '').trim())
+  return Number.isFinite(n) ? n : 0
+}
+
 const cpuPercent = computed(() => {
-  const v = Number(sys.value?.cpu?.used ?? sys.value?.cpu_percent ?? 0)
+  if (Array.isArray(sys.value?.cpu)) return Number(avgNum(sys.value.cpu).toFixed(1))
+  const v = Number(sys.value?.cpu?.used ?? sys.value?.cpu?.percent ?? sys.value?.cpu_percent ?? 0)
   return Number.isFinite(v) ? v : 0
 })
-const cpuCores = computed(() => sys.value?.cpu?.cores ?? sys.value?.cpu_num ?? '—')
+const cpuCores = computed(() => {
+  if (Array.isArray(sys.value?.cpu)) return sys.value.cpu.length
+  return sys.value?.cpu?.cores ?? sys.value?.cpu_num ?? '—'
+})
 const cpuFreq = computed(() => {
+  if (Array.isArray(sys.value?.freq) && sys.value.freq.length > 0) {
+    const mhz = avgNum(sys.value.freq)
+    if (mhz > 0) return `${(mhz / 1000).toFixed(1)} GHz`
+  }
   const f = Number(sys.value?.cpu?.frequency ?? sys.value?.cpu_freq ?? 0)
   return f > 0 ? `${(f / 1000).toFixed(1)} GHz` : ''
 })
-const cpuTemp = computed(() => Number(sys.value?.cputemp?.now ?? sys.value?.cpu_temp ?? 0) || '—')
+const cpuTemp = computed(() => {
+  if (Array.isArray(sys.value?.cputemp) && sys.value.cputemp.length > 0) {
+    const t = avgNum(sys.value.cputemp)
+    if (t > 0) return Math.round(t)
+  }
+  const t = Number(sys.value?.cputemp?.now ?? sys.value?.cpu_temp ?? 0)
+  return t > 0 ? t : '—'
+})
 
 const memPercent = computed(() => {
-  const p = Number(sys.value?.memory?.percent ?? NaN)
-  if (Number.isFinite(p) && p >= 0 && p <= 100) return p
-  const v = Number(sys.value?.memory?.used ?? sys.value?.memory_percent ?? 0)
-  if (v > 0 && v <= 100) return v
-  const total = Number(sys.value?.memory?.total ?? 0)
-  const avail = Number(sys.value?.memory?.available ?? 0)
+  const mem = sys.value?.memory
+  if (!mem) return 0
+  if (mem.percent !== undefined) {
+    const p = parsePct(mem.percent)
+    if (p > 0 && p <= 100) return p
+  }
+  if (mem.used !== undefined) {
+    const p = parsePct(mem.used)
+    if (p > 0 && p <= 100) return p
+  }
+  const total = Number(mem.total ?? 0)
+  const avail = Number(mem.available ?? 0)
   if (total > 0 && avail >= 0) return ((total - avail) / total) * 100
   return 0
 })
@@ -405,28 +453,38 @@ const memUsedHuman = computed(() => {
   const total = Number(sys.value?.memory?.total ?? 0)
   const avail = Number(sys.value?.memory?.available ?? 0)
   const pct = memPercent.value
+  if (total > 0 && avail > 0 && total > avail) {
+    const diff = total - avail
+    // iKuai v4 sysinfo.memory reports total/available in KB (e.g. 24398660 KB = 23.3 GB).
+    const bytes = diff > 1024 * 1024 ? diff * 1024 : diff
+    return formatBytes(bytes)
+  }
   if (total > 0 && total <= 1024 * 1024 && pct > 0) {
     const usedGB = (total * (pct / 100)) / 1024
     return `${usedGB.toFixed(1)} GB`
   }
-  if (total > 0 && avail > 0 && total > avail) {
-    const used = total - avail
-    return used > 1024 * 1024 ? formatBytes(used) : `${used.toFixed(0)} MB`
-  }
   return `${pct.toFixed(0)}%`
 })
 
-const totalConn = computed(() => Number(sys.value?.connection?.total ?? sys.value?.connect_num ?? 0))
-const tcpConn = computed(() => Number(sys.value?.connection?.tcp ?? sys.value?.connect_tcp ?? 0))
-const udpConn = computed(() => Number(sys.value?.connection?.udp ?? sys.value?.connect_udp ?? 0))
+const totalConn = computed(() => Number(sys.value?.stream?.connect_num ?? sys.value?.connection?.total ?? sys.value?.connect_num ?? 0))
+const tcpConn = computed(() => Number(sys.value?.stream?.tcp_connect_num ?? sys.value?.connection?.tcp ?? sys.value?.connect_tcp ?? 0))
+const udpConn = computed(() => Number(sys.value?.stream?.udp_connect_num ?? sys.value?.connection?.udp ?? sys.value?.connect_udp ?? 0))
 
-const dlRate = computed(() => formatRate(sys.value?.network?.down ?? sys.value?.down_rate ?? 0, true))
-const ulRate = computed(() => formatRate(sys.value?.network?.up ?? sys.value?.up_rate ?? 0, true))
+const dlRate = computed(() => {
+  if (sys.value?.stream?.download !== undefined) return formatRate(sys.value.stream.download, false)
+  return formatRate(sys.value?.network?.down ?? sys.value?.down_rate ?? 0, true)
+})
+const ulRate = computed(() => {
+  if (sys.value?.stream?.upload !== undefined) return formatRate(sys.value.stream.upload, false)
+  return formatRate(sys.value?.network?.up ?? sys.value?.up_rate ?? 0, true)
+})
 const totalDownload = computed(() => {
+  if (sys.value?.stream?.total_down !== undefined) return formatBytes(Number(sys.value.stream.total_down))
   const d = Number(sys.value?.network?.total_down ?? sys.value?.total_download ?? 0)
   return d > 1024 * 1024 * 1024 * 10 ? formatBytes(d) : `${d.toFixed(1)} GB`
 })
 const totalUpload = computed(() => {
+  if (sys.value?.stream?.total_up !== undefined) return formatBytes(Number(sys.value.stream.total_up))
   const u = Number(sys.value?.network?.total_up ?? sys.value?.total_upload ?? 0)
   return u > 1024 * 1024 * 1024 * 10 ? formatBytes(u) : `${u.toFixed(1)} TB`
 })
@@ -446,12 +504,60 @@ const uptimeHuman = computed(() => {
 })
 
 const clientsSummary = computed(() => {
+  const ou = sys.value?.online_user
+  if (ou && typeof ou === 'object') {
+    return {
+      total: Number(ou.count || 0),
+      wired: Number(ou.count_wired || 0),
+      wireless: Number(ou.count_wireless || 0),
+    }
+  }
   const cs = overview.value?.clients_summary || {}
   return { total: Number(cs.total || 0), wired: Number(cs.wired || 0), wireless: Number(cs.wireless || 0) }
 })
 
 const interfaceList = computed(() => {
-  const arr = unwrapList(overview.value?.interfaces)
+  const ifBox = overview.value?.interfaces || {}
+  const wans = unwrapList(ifBox.wans)
+  const lans = unwrapList(ifBox.lans)
+  const liveIfaces: any[] = []
+
+  for (const l of lans) {
+    liveIfaces.push({
+      name: String(l.tagname || l.name || 'lan1').toUpperCase(),
+      ifaceType: 'LAN',
+      connectType: l.linkmode === 4 ? '已连接' : '静态',
+      addr: l.ip_mask || l.ip_addr || '—',
+      gateway: '',
+      down: '0 B/s',
+      up: '0 B/s',
+      totalDown: '—',
+      totalUp: '—',
+      connectNum: totalConn.value,
+    })
+  }
+  for (const w of wans) {
+    const isPppoe = Number(w.internet) === 2 || Number(w.pppoe_status) > 0
+    const isDhcp = Number(w.internet) === 1 || Number(w.dhcp_status) > 0
+    const connectType = isPppoe ? 'PPPOE' : isDhcp ? 'DHCP' : w.ip_mask ? '静态' : '已连接'
+    const addr = w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask || '—'
+    liveIfaces.push({
+      name: String(w.tagname || w.name || 'wan1').toUpperCase(),
+      ifaceType: 'WAN',
+      connectType,
+      addr: addr.includes('/') || addr === '—' ? addr : `${addr}/255.255.255.255`,
+      gateway: w.pppoe_gateway || w.dhcp_gateway || w.gateway || '',
+      down: '0 B/s',
+      up: '0 B/s',
+      totalDown: '—',
+      totalUp: '—',
+      connectNum: 0,
+    })
+  }
+
+  if (liveIfaces.length > 0) return liveIfaces
+
+  const arr = unwrapList(ifBox)
   return arr.map((x: any) => {
     const key = String(x.type || x.interface || x.name || '').toLowerCase()
     const isWan = key.includes('wan')
@@ -476,18 +582,21 @@ const topClients = computed(() => {
     name: x.name || x.ip || '—',
     ip: x.ip || x.raw?.ip_addr || '',
     mac: x.mac || '',
-    down: formatRate(x.raw?.download_rate ?? x.raw?.down ?? 0, true),
-    up: formatRate(x.raw?.upload_rate ?? x.raw?.up ?? 0, true),
+    down: formatRate(x.raw?.download_rate ?? x.raw?.download ?? x.raw?.down ?? 0, true),
+    up: formatRate(x.raw?.upload_rate ?? x.raw?.upload ?? x.raw?.up ?? 0, true),
   }))
 })
 
 const protocolList = computed(() => {
   const arr = unwrapList(overview.value?.protocols)
-  const items = arr.map((x: any) => ({ name: x.appname || x.name || x.proto || '其他', raw: Number(x.total ?? x.download ?? x.up ?? 0) }))
+  const items = arr.map((x: any) => ({
+    name: x.proto_name || x.appname || x.name || x.proto || '其他',
+    raw: Number(x.total ?? x.download ?? x.up ?? 0),
+  }))
   const max = Math.max(1, ...items.map((i: any) => i.raw))
   return items.map((i: any) => ({
     name: i.name,
-    value: i.raw > 1024 * 1024 ? formatBytes(i.raw) : i.raw > 1024 ? `${i.raw.toFixed(1)} MB` : `${i.raw.toFixed(0)} KB`,
+    value: formatBytes(i.raw),
     pct: Math.max(4, Math.round((i.raw / max) * 100)),
   }))
 })
@@ -500,20 +609,33 @@ const recentLogs = computed(() => {
   }))
 })
 
-function extractSeries(raw: any, fallbackVal: number) {
-  const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.results) ? raw.results : Array.isArray(raw?.data) ? raw.data : []
-  const values = arr
-    .map((x: any) => Number(x?.value ?? x?.avg ?? x?.percent ?? x))
+function extractSeries(raw: any, fallbackVal: number): number[] {
+  if (!raw) return []
+  // iKuai v4 returns { cpu: [{cpu, timestamp}] }, { memory: [{memory_use, timestamp}] }, { temp: { cputemp1: [{cputemp1, timestamp}] } }.
+  let list: any[] = []
+  if (Array.isArray(raw?.cpu)) list = raw.cpu
+  else if (Array.isArray(raw?.memory)) list = raw.memory
+  else if (Array.isArray(raw?.cputemp1)) list = raw.cputemp1
+  else {
+    const unwrapped = unwrapList(raw)
+    if (unwrapped.length > 0) list = unwrapped
+  }
+  const values = list
+    .map((x: any) => {
+      if (typeof x === 'number') return x
+      const v = x?.cpu ?? x?.memory_use ?? x?.cputemp1 ?? x?.value ?? x?.avg ?? x?.percent
+      return Number(v)
+    })
     .filter((n: number) => Number.isFinite(n))
-  if (values.length >= 2) return values.slice(-30)
-  // Smooth sparkline fallback around current reading so cards never look empty on first load.
-  const base = fallbackVal > 0 ? fallbackVal : 0
-  return Array.from({ length: 24 }, (_, i) => Math.max(0, Number((base + Math.sin(i * 0.7) * (base * 0.08 || 1.2) + Math.cos(i * 0.3) * (base * 0.04 || 0.5)).toFixed(1))))
+  if (values.length >= 2) return values.slice(-36)
+  if (values.length === 1) return Array.from({ length: 12 }, () => values[0])
+  if (fallbackVal > 0) return Array.from({ length: 12 }, () => fallbackVal)
+  return []
 }
 
 function buildAreaOption(color: string, data: number[]) {
   return {
-    grid: { left: 2, right: 2, top: 8, bottom: 4 },
+    grid: { left: 2, right: 2, top: 10, bottom: 4 },
     xAxis: {
       type: 'category',
       show: false,
@@ -530,9 +652,9 @@ function buildAreaOption(color: string, data: number[]) {
       {
         type: 'line',
         data,
-        smooth: true,
+        smooth: false,
         showSymbol: false,
-        lineStyle: { width: 2, color },
+        lineStyle: { width: 1.8, color },
         areaStyle: { color: `${color}22` },
       },
     ],
@@ -541,7 +663,7 @@ function buildAreaOption(color: string, data: number[]) {
 
 const cpuSeries = computed(() => extractSeries(overview.value?.resources?.cpu, cpuPercent.value))
 const memSeries = computed(() => extractSeries(overview.value?.resources?.memory, memPercent.value))
-const tempBase = computed(() => (typeof cpuTemp.value === 'number' ? cpuTemp.value : 45))
+const tempBase = computed(() => (typeof cpuTemp.value === 'number' ? cpuTemp.value : 0))
 const tempSeries = computed(() => extractSeries(overview.value?.resources?.temp, tempBase.value))
 
 const cpuChartOpt = computed(() => buildAreaOption('#2b7fff', cpuSeries.value))

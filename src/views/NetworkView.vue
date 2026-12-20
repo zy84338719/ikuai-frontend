@@ -378,14 +378,55 @@ async function loadTab() {
   loading.value = true
   try {
     if (tab.value === 'interfaces') {
-      const [sys, kr, ifaces] = await Promise.all([
-        api.v4Get(rid, '/system/basic', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/system/kernel', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/monitoring/interfaces-traffic', undefined, true).catch(() => []),
+      const [ov, wansRes, lansRes] = await Promise.all([
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/wan`, undefined, true).catch(() => []),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/network/lan`, undefined, true).catch(() => []),
       ])
-      sysBasic.value = sys || {}
-      kernel.value = kr || {}
-      interfaces.value = pickArray(ifaces).map((x, idx) => ({ ...x, interface: x.interface || `if_${idx}` }))
+      const sys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
+      sysBasic.value = {
+        hostname: sys.hostname,
+        name: sys.verinfo?.verstring || sys.verinfo?.version || '',
+        timezone: 'UTC+8',
+      }
+      kernel.value = {
+        bbr: false,
+        est_timeout: sys.stream?.connect_num ?? 0,
+      }
+      const wans = pickArray(wansRes).map((w: any, idx: number) => {
+        const connType = Number(w.internet) === 2 || Number(w.pppoe_status) > 0
+          ? 'PPPOE'
+          : Number(w.internet) === 1 || Number(w.dhcp_status) > 0
+            ? 'DHCP'
+            : '静态'
+        return {
+          id: `wan_${idx}`,
+          interface: w.tagname || w.name || `wan${idx + 1}`,
+          type: `WAN · ${connType}`,
+          connect_type: connType,
+          addr: w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask || '—',
+          status: (w.pppoe_ip_addr || w.dhcp_ip_addr || w.ip_mask) ? 1 : 0,
+          upload_rate: 0,
+          download_rate: 0,
+        }
+      })
+      const lans = pickArray(lansRes).map((l: any, idx: number) => ({
+        id: `lan_${idx}`,
+        interface: l.tagname || l.name || `lan${idx + 1}`,
+        type: 'LAN',
+        connect_type: l.linkmode === 4 ? '已连接' : 'LAN',
+        addr: l.ip_mask || l.ip_addr || '—',
+        status: 1,
+        upload_rate: 0,
+        download_rate: 0,
+      }))
+      const merged = [...lans, ...wans]
+      if (merged.length > 0) {
+        interfaces.value = merged
+      } else {
+        const ifaces = await api.v4Get(rid, '/monitoring/interfaces-traffic', undefined, true).catch(() => ({}))
+        interfaces.value = pickArray(ifaces).map((x, idx) => ({ ...x, interface: x.interface || `if_${idx}` }))
+      }
     } else if (tab.value === 'dns') {
       const [cfg, stats] = await Promise.all([
         api.v4Get(rid, '/network/dns/config', undefined, true).catch(() => ({})),

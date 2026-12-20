@@ -44,8 +44,8 @@
       <template v-else-if="tab === 'system'">
         <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
           <a-descriptions-item label="主机名">{{ sysBasic.hostname || sysBasic.name || '—' }}</a-descriptions-item>
-          <a-descriptions-item label="时区">{{ sysBasic.timezone || '—' }}</a-descriptions-item>
-          <a-descriptions-item label="NTP 同步">{{ ntp.enabled ? `已启用 · ${ntp.server || ''}` : '未启用' }}</a-descriptions-item>
+          <a-descriptions-item label="系统版本">{{ sysBasic.verstring || sysBasic.verinfo?.verstring || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="时区">{{ sysBasic.timezone || 'UTC+8' }}</a-descriptions-item>
           <a-descriptions-item label="强制 HTTPS">{{ remote.force_https ? '已开启' : '未开启' }}</a-descriptions-item>
           <a-descriptions-item label="外网 Web 访问">{{ remote.web_wan ? '允许' : '禁止' }}</a-descriptions-item>
           <a-descriptions-item label="BBR">{{ kernel.bbr ? '已开启' : '未开启' }}</a-descriptions-item>
@@ -234,16 +234,19 @@ async function loadTab() {
       const arr = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
       logs.value = arr.map((x, i) => ({ ...x, _k: i }))
     } else if (tab.value === 'system' && rid) {
-      const [b, n, r, k] = await Promise.all([
-        api.v4Get(rid, '/system/basic', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/system/ntp', undefined, true).catch(() => ({})),
+      const [r, ov] = await Promise.all([
         api.v4Get(rid, '/system/remote-access', undefined, true).catch(() => ({})),
-        api.v4Get(rid, '/system/kernel', undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
       ])
-      sysBasic.value = b || {}
-      ntp.value = n || {}
+      const liveSys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
+      sysBasic.value = {
+        hostname: liveSys.hostname || store.activeRouter?.name || '',
+        verstring: liveSys.verinfo?.verstring || liveSys.verinfo?.version || '',
+        timezone: 'UTC+8',
+      }
+      ntp.value = {}
       remote.value = r || {}
-      kernel.value = k || {}
+      kernel.value = { bbr: false }
     } else if (tab.value === 'toolbox' && rid) {
       const [sp, hl, sw] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),
