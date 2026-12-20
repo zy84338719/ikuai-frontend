@@ -558,6 +558,7 @@ async function refreshCurrent() {
       appFlow.value = (await api.get(`${base()}/monitoring/app-flow`, undefined, true)) || {}
     }
   } catch (e: any) {
+    if (e?.aborted) return
     message.error(e?.message || '加载数据失败')
   } finally {
     loading.value = false

@@ -20,14 +20,29 @@ export function setStoredApiKey(key: string) {
 let currentRouterId = ''
 let routerGeneration = 0
 let globalDryRun = false
-let activeReadController: AbortController | null = null
+const activeReadControllers = new Map<AbortController, string>()
+
+function extractRouterScope(path: string): string | null {
+  const m = path.match(/\/ikuai\/([^/?#]+)/)
+  if (m) {
+    try {
+      return decodeURIComponent(m[1])
+    } catch {
+      return m[1]
+    }
+  }
+  if (path.startsWith('/api/v1/wol/')) return currentRouterId || null
+  return null
+}
 
 export function setActiveRouterHeader(id: string) {
   if (id !== currentRouterId) {
     routerGeneration++
-    if (activeReadController) {
-      activeReadController.abort()
-      activeReadController = null
+    for (const [controller, reqRouterId] of activeReadControllers.entries()) {
+      if (reqRouterId !== id) {
+        controller.abort()
+        activeReadControllers.delete(controller)
+      }
     }
   }
   currentRouterId = id
@@ -75,12 +90,16 @@ async function request<T = any>(
   }
 
   const methodUpper = method.toUpperCase()
-  const routerScoped = currentRouterId !== '' && (path.includes('/ikuai/') || path.startsWith('/api/v1/wol/'))
+  const reqRouterId = extractRouterScope(path)
   let controller: AbortController | null = null
-  if (methodUpper === 'GET' && routerScoped && typeof AbortController !== 'undefined') {
-    if (activeReadController) activeReadController.abort()
+  if (methodUpper === 'GET' && reqRouterId !== null && typeof AbortController !== 'undefined') {
+    if (currentRouterId !== '' && reqRouterId !== '' && reqRouterId !== currentRouterId && reqRouterId !== 'default') {
+      const aborted: any = new Error('request aborted due to router switch')
+      aborted.aborted = true
+      throw aborted
+    }
     controller = new AbortController()
-    activeReadController = controller
+    activeReadControllers.set(controller, reqRouterId)
   }
 
   const init: RequestInit = {
@@ -104,8 +123,8 @@ async function request<T = any>(
     }
     throw e
   } finally {
-    if (controller && activeReadController === controller) {
-      activeReadController = null
+    if (controller) {
+      activeReadControllers.delete(controller)
     }
   }
   const json = (await res.json().catch(() => ({

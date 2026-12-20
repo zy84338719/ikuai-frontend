@@ -121,8 +121,9 @@ export const useAppStore = defineStore('app', () => {
   async function loadRouters() {
     const list = await api.get<RouterItem[]>('/api/v1/routers', undefined, true)
     routers.value = Array.isArray(list) ? list : []
-    if (!activeRouterName.value && routers.value.length > 0) {
-      setActiveRouter(routers.value[0].name)
+    const effectiveId = activeRouterId.value
+    if (effectiveId) {
+      setActiveRouterHeader(effectiveId)
     } else if (activeRouterName.value) {
       setActiveRouterHeader(activeRouterName.value)
     }

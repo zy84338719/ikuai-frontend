@@ -503,6 +503,7 @@ async function refreshCurrent() {
     else if (activeTab.value === 'protos') await loadProtosNotices()
     else if (activeTab.value === 'sys') await loadSysExtras()
   } catch (e: any) {
+    if (e?.aborted) return
     message.error(e?.message || '加载数据失败')
   } finally {
     loading.value = false
