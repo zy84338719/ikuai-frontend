@@ -40,6 +40,7 @@
           <div style="font-size: 12px; color: #9ca3af">{{ dateStr }}</div>
         </div>
         <a-button ghost :loading="loading" @click="load">刷新</a-button>
+        <a-button ghost @click="toggleFullscreen">{{ isFullscreen ? '退出全屏' : '全屏投屏 (F)' }}</a-button>
         <a-button ghost @click="router.push('/')">退出大屏</a-button>
       </div>
     </div>
@@ -118,9 +119,31 @@ const clock = ref(dayjs().format('HH:mm:ss'))
 const dateStr = ref(dayjs().format('YYYY/MM/DD dddd'))
 const lastUpdated = ref('—')
 const autoRotate = ref(false)
+const isFullscreen = ref(false)
 let pollTimer: number | null = null
 let clockTimer: number | null = null
 let rotateTimer: number | null = null
+
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen()
+      isFullscreen.value = true
+    } else {
+      await document.exitFullscreen()
+      isFullscreen.value = false
+    }
+  } catch {}
+}
+
+function onWallKey(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return
+  if (e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    toggleFullscreen()
+  }
+}
 
 function onPickWallRouter(name: string) {
   store.setActiveRouter(name)
@@ -307,6 +330,7 @@ const topClients = computed(() => {
 })
 
 onMounted(async () => {
+  window.addEventListener('keydown', onWallKey)
   await store.checkAuth()
   await store.loadRouters()
   await load()
@@ -318,6 +342,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWallKey)
   if (pollTimer) clearInterval(pollTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (rotateTimer) clearInterval(rotateTimer)

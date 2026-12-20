@@ -6,6 +6,7 @@
         <p class="page-desc">在线与离线终端、流量排行、认证用户、定时封禁与 WOL 网络唤醒</p>
       </div>
       <div class="page-actions">
+        <a-button size="small" @click="exportCsv">导出 CSV</a-button>
         <a-button size="small" @click="openBlockModal()">手动封禁</a-button>
         <a-button size="small" @click="openWolModal">WOL 唤醒</a-button>
         <a-button type="primary" size="small" :loading="loading" @click="loadTab">刷新</a-button>
@@ -528,6 +529,37 @@ function quickPingClient(rec: any) {
 function askAIClient(rec: any) {
   const label = rec.comment || rec.hostname || rec.termname || rec.ip_addr || rec.mac
   store.openCopilotWithPrompt(`请帮我排查在线终端 ${label}（IP: ${rec.ip_addr || '—'}, MAC: ${rec.mac || '—'}）当前上下行速率与连接数是否异常`)
+}
+
+function exportCsv() {
+  const list = filteredList.value
+  if (list.length === 0) {
+    message.info('当前列表为空，无需导出')
+    return
+  }
+  const headers = ['IP', 'MAC', '名称', '类型', '厂商', '连接数', '下行KB/s', '上行KB/s']
+  const escapeCell = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const lines = [headers.join(',')]
+  for (const r of list) {
+    lines.push([
+      r.ip_addr || r.ip || '',
+      r.mac || '',
+      r.comment || r.hostname || r.termname || '',
+      r.client_type || r.auth_type || '',
+      r.client_vendor || r.vendor || '',
+      r.connect_num ?? 0,
+      r.download_rate ?? r.download ?? 0,
+      r.upload_rate ?? r.upload ?? 0,
+    ].map(escapeCell).join(','))
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `ikuai-clients-${store.activeRouterId || 'router'}-${dayjs().format('YYYYMMDD-HHmm')}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+  message.success(`已导出 ${list.length} 条终端记录`)
 }
 
 onBeforeUnmount(() => stopQuickPing())

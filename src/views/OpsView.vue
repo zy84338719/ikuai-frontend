@@ -172,6 +172,18 @@
 
         <div class="panel-card" style="margin: 0">
           <div class="panel-title">
+            <span>自动定时备份策略</span>
+            <a-button size="small" @click="openAutoBkEdit">编辑策略</a-button>
+          </div>
+          <a-descriptions bordered size="small" :column="1">
+            <a-descriptions-item label="启用状态">{{ autoBackup.enabled === 'yes' || autoBackup.enabled === true ? '已开启' : '未开启' }}</a-descriptions-item>
+            <a-descriptions-item label="执行周期">{{ autoBackup.strategy === 'week' ? '每周' : '每月' }} · {{ autoBackup.time || '03:00' }}</a-descriptions-item>
+            <a-descriptions-item label="保留天数">{{ autoBackup.valid_days ? `${autoBackup.valid_days} 天` : '永久保留' }}</a-descriptions-item>
+          </a-descriptions>
+        </div>
+
+        <div class="panel-card" style="margin: 0">
+          <div class="panel-title">
             <span>Web 管理员与云服务绑定</span>
             <a-tag v-if="cloudBinding" color="blue" style="margin: 0">{{ cloudBinding.comment || cloudBinding.code || '已绑定' }}</a-tag>
           </div>
@@ -313,6 +325,31 @@
       </a-row>
     </div>
 
+    <!-- Auto Backup Edit Modal -->
+    <a-modal v-model:open="autoBkModal" title="编辑自动定时备份策略" :confirm-loading="saving" @ok="saveAutoBk">
+      <a-form layout="vertical">
+        <div class="setting-row"><span>启用自动定时备份</span><a-switch v-model:checked="autoBkForm.enabled" /></div>
+        <a-row :gutter="12" style="margin-top: 10px">
+          <a-col :span="12">
+            <a-form-item label="执行周期">
+              <a-select v-model:value="autoBkForm.strategy">
+                <a-select-option value="week">每周</a-select-option>
+                <a-select-option value="month">每月</a-select-option>
+              </a-select>
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="执行时间 (HH:MM)">
+              <a-input v-model:value="autoBkForm.time" placeholder="03:00" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+        <a-form-item label="备份保留天数（0 表示永久保留）">
+          <a-input-number v-model:value="autoBkForm.valid_days" :min="0" :max="365" style="width: 100%" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
     <!-- Edit System Parameters Modal -->
     <a-modal v-model:open="sysEditModal" title="编辑系统与远程访问参数" :confirm-loading="saving" @ok="saveSysEdit">
       <a-form layout="vertical">
@@ -448,6 +485,39 @@ const backups = ref<any[]>([])
 const upgradeInfo = ref<any>({})
 const webAdmins = ref<any[]>([])
 const cloudBinding = ref<any>(null)
+const autoBackup = ref<any>({})
+const autoBkModal = ref(false)
+const autoBkForm = reactive({ enabled: true, strategy: 'week', time: '03:00', valid_days: 0 })
+
+function openAutoBkEdit() {
+  autoBkForm.enabled = autoBackup.value?.enabled === 'yes' || autoBackup.value?.enabled === true
+  autoBkForm.strategy = autoBackup.value?.strategy || 'week'
+  autoBkForm.time = autoBackup.value?.time || '03:00'
+  autoBkForm.valid_days = Number(autoBackup.value?.valid_days || 0)
+  autoBkModal.value = true
+}
+
+async function saveAutoBk() {
+  const rid = store.activeRouterId
+  if (!rid) return
+  saving.value = true
+  try {
+    await api.put(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup-auto`, {
+      ...autoBackup.value,
+      enabled: autoBkForm.enabled ? 'yes' : 'no',
+      strategy: autoBkForm.strategy,
+      time: autoBkForm.time,
+      valid_days: autoBkForm.valid_days,
+    })
+    message.success(store.dryRun ? '自动备份策略演练完成' : '自动备份策略已保存')
+    autoBkModal.value = false
+    if (!store.dryRun) await loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '保存自动备份策略失败')
+  } finally {
+    saving.value = false
+  }
+}
 
 const sysEditModal = ref(false)
 const sysForm = reactive({
@@ -625,17 +695,20 @@ async function loadTab() {
       sambaCfg.value = s || {}
       snmpCfg.value = sn || {}
     } else if (tab.value === 'backup' && rid) {
-      const [bk, upg, wa, cb] = await Promise.all([
+      const [bk, upg, wa, cb, ab] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/upgrade`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/web-admin-full`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/cloud-binding`, undefined, true).catch(() => ({})),
+        api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup-auto`, undefined, true).catch(() => ({})),
       ])
       backups.value = unwrapList(bk)
       upgradeInfo.value = upg || {}
       webAdmins.value = unwrapList(wa)
       const cbList = Array.isArray(cb?.data) ? cb.data : Array.isArray(cb) ? cb : []
       cloudBinding.value = cbList[0] || null
+      const abList = Array.isArray(ab?.data) ? ab.data : Array.isArray(ab) ? ab : []
+      autoBackup.value = abList[0] || ab || {}
     } else if (tab.value === 'toolbox' && rid) {
       const [sp, hl, sw] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),

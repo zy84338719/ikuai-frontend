@@ -466,11 +466,43 @@ async function doLogin() {
 }
 
 function onGlobalKey(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null
+  const inInput = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     store.cmdPaletteOpen = !store.cmdPaletteOpen
+    return
+  }
+  if (inInput || e.metaKey || e.ctrlKey || e.altKey) return
+  if (pendingG) {
+    pendingG = false
+    const chordMap: Record<string, string> = {
+      o: 'overview',
+      n: 'network',
+      c: 'clients',
+      s: 'security',
+      d: 'docker',
+      v: 'vm',
+      k: 'disks',
+      t: 'diagnostics',
+      a: 'assistant',
+    }
+    const dest = chordMap[e.key.toLowerCase()]
+    if (dest) {
+      e.preventDefault()
+      onMenuClick(dest)
+    }
+    return
+  }
+  if (e.key.toLowerCase() === 'g') {
+    pendingG = true
+    if (gTimer) clearTimeout(gTimer)
+    gTimer = setTimeout(() => { pendingG = false }, 850)
   }
 }
+
+let pendingG = false
+let gTimer: ReturnType<typeof setTimeout> | null = null
 
 onMounted(async () => {
   handleResize()

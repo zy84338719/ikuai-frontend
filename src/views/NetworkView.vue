@@ -141,6 +141,10 @@
     <div v-else class="panel-card">
         <!-- DNS -->
         <template v-if="tab === 'dns'">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+            <h4 style="margin: 0; color: var(--ui-text-highlighted)">DNS 解析服务配置</h4>
+            <a-button size="small" type="primary" @click="openDnsEdit">编辑 DNS</a-button>
+          </div>
           <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
             <a-descriptions-item label="DNS1">{{ dns.config?.dns1 || '—' }}</a-descriptions-item>
             <a-descriptions-item label="DNS2">{{ dns.config?.dns2 || '—' }}</a-descriptions-item>
@@ -326,6 +330,24 @@
         </template>
     </div>
 
+    <!-- DNS Edit Modal -->
+    <a-modal v-model:open="dnsEditModal" title="编辑 DNS 解析配置" :confirm-loading="savingDns" @ok="saveDnsEdit">
+      <a-form layout="vertical">
+        <a-form-item label="主 DNS (dns1)">
+          <a-input v-model:value="dnsForm.dns1" placeholder="223.5.5.5" />
+        </a-form-item>
+        <a-form-item label="备 DNS (dns2)">
+          <a-input v-model:value="dnsForm.dns2" placeholder="119.29.29.29" />
+        </a-form-item>
+        <a-form-item label="上游协议 (DoT / DoH)">
+          <a-input v-model:value="dnsForm.query" placeholder="如 https://dns.alidns.com/dns-query" />
+        </a-form-item>
+        <a-form-item label="缓存 TTL (秒)">
+          <a-input-number v-model:value="dnsForm.cache_ttl" :min="0" :max="86400" style="width: 100%" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
     <!-- DHCP Static Modal -->
     <a-modal v-model:open="staticModal" :title="editingStaticId ? '编辑 DHCP 静态绑定' : '新增 DHCP 静态绑定'" @ok="saveStatic">
       <a-form layout="vertical">
@@ -500,6 +522,36 @@ const dnatForm = reactive({
 const dmzModal = ref(false)
 const editingDmzId = ref<any>(null)
 const dmzForm = reactive({ tagname: '', interface: 'wan1', lan_addr: '', comment: '', enabled: true })
+const dnsEditModal = ref(false)
+const savingDns = ref(false)
+const dnsForm = reactive({ dns1: '', dns2: '', query: '', cache_ttl: 300 })
+
+function openDnsEdit() {
+  dnsForm.dns1 = dns.value?.config?.dns1 || dns.value?.dns1 || ''
+  dnsForm.dns2 = dns.value?.config?.dns2 || dns.value?.dns2 || ''
+  dnsForm.query = dns.value?.config?.query || dns.value?.query || ''
+  dnsForm.cache_ttl = Number(dns.value?.config?.cacheTtl ?? dns.value?.config?.cache_ttl ?? dns.value?.cache_ttl ?? 300)
+  dnsEditModal.value = true
+}
+
+async function saveDnsEdit() {
+  savingDns.value = true
+  try {
+    await api.v4Put(
+      store.activeRouterId,
+      '/network/dns/config',
+      { ...(dns.value?.config || {}), dns1: dnsForm.dns1, dns2: dnsForm.dns2, query: dnsForm.query, cache_ttl: dnsForm.cache_ttl },
+      store.dryRun
+    )
+    message.success(store.dryRun ? 'DNS 配置演练完成' : 'DNS 配置已保存')
+    dnsEditModal.value = false
+    if (!store.dryRun) await loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '保存 DNS 配置失败')
+  } finally {
+    savingDns.value = false
+  }
+}
 
 const onlineClientOptions = computed(() =>
   onlineClients.value

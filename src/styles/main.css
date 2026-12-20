@@ -558,6 +558,15 @@ body,
   transform: translateY(-1px);
 }
 
+/* Accessible keyboard focus rings */
+button:focus-visible,
+[tabindex]:focus-visible,
+.nav-pill-item:focus-visible,
+.fleet-strip-card:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+
 /* Route fade transition */
 .fade-enter-active,
 .fade-leave-active {

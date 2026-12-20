@@ -18,12 +18,25 @@ export function setStoredApiKey(key: string) {
 }
 
 let currentRouterId = ''
+let routerGeneration = 0
 let globalDryRun = false
+let activeReadController: AbortController | null = null
+
 export function setActiveRouterHeader(id: string) {
+  if (id !== currentRouterId) {
+    routerGeneration++
+    if (activeReadController) {
+      activeReadController.abort()
+      activeReadController = null
+    }
+  }
   currentRouterId = id
 }
 export function setGlobalDryRun(enabled: boolean) {
   globalDryRun = enabled
+}
+export function getRouterGeneration() {
+  return routerGeneration
 }
 
 function buildHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -61,16 +74,40 @@ async function request<T = any>(
     url += (url.includes('?') ? '&' : '?') + 'dry_run=1'
   }
 
+  const methodUpper = method.toUpperCase()
+  const routerScoped = currentRouterId !== '' && (path.includes('/ikuai/') || path.startsWith('/api/v1/wol/'))
+  let controller: AbortController | null = null
+  if (methodUpper === 'GET' && routerScoped && typeof AbortController !== 'undefined') {
+    if (activeReadController) activeReadController.abort()
+    controller = new AbortController()
+    activeReadController = controller
+  }
+
   const init: RequestInit = {
     method,
     credentials: 'same-origin',
     headers: buildHeaders(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined),
+    signal: controller?.signal,
   }
   if (opts?.body !== undefined) {
     init.body = JSON.stringify(opts.body)
   }
 
-  const res = await fetch(url, init)
+  let res: Response
+  try {
+    res = await fetch(url, init)
+  } catch (e: any) {
+    if (e?.name === 'AbortError') {
+      const aborted: any = new Error('request aborted due to router switch')
+      aborted.aborted = true
+      throw aborted
+    }
+    throw e
+  } finally {
+    if (controller && activeReadController === controller) {
+      activeReadController = null
+    }
+  }
   const json = (await res.json().catch(() => ({
     code: res.status,
     message: `HTTP ${res.status}`,

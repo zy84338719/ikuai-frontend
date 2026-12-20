@@ -18,6 +18,9 @@
       </div>
       <div class="page-actions">
         <a-button size="small" @click="store.openCopilotWithPrompt('请帮我体检并分析当前路由器的 CPU/内存/接口流量与在线终端')">问 AI</a-button>
+        <a-button size="small" @click="trendRange = trendRange === 'hour' ? 'day' : 'hour'">
+          趋势：{{ trendRange === 'hour' ? '1 小时' : '24 小时' }}
+        </a-button>
         <a-button size="small" :loading="checkingHealth" @click="runHealthCheck">快速体检</a-button>
         <a-button size="small" @click="router.push('/wall')">只读大屏</a-button>
         <a-button size="small" @click="store.setPauseRefresh(!store.pauseRefresh)">
@@ -379,6 +382,8 @@ const router = useRouter()
 const loading = ref(false)
 const checkingHealth = ref(false)
 const overview = ref<any>(null)
+const trendRange = ref<'hour' | 'day'>('hour')
+const customResources = ref<any>(null)
 const pendingAiCount = ref(0)
 const ifaceDrawerOpen = ref(false)
 const selectedIface = ref<any>(null)
@@ -394,7 +399,8 @@ async function loadData() {
     api.get<any[]>('/api/v1/agent/actions', { router_id: rid, status: 'pending' }, true)
       .then((acts) => { pendingAiCount.value = Array.isArray(acts) ? acts.length : 0 })
       .catch(() => { pendingAiCount.value = 0 })
-  } catch {
+  } catch (e: any) {
+    if (e?.aborted) return
     // Silent background refresh.
   } finally {
     loading.value = false
@@ -771,10 +777,32 @@ function buildAreaOption(color: string, data: number[], mode: 'zero' | 'auto') {
   }
 }
 
-const cpuSeries = computed(() => extractSeries(overview.value?.resources?.cpu, cpuPercent.value))
-const memSeries = computed(() => extractSeries(overview.value?.resources?.memory, memPercent.value))
+async function loadTrendResources() {
+  if (trendRange.value === 'hour' || !store.activeRouterId) {
+    customResources.value = null
+    return
+  }
+  try {
+    customResources.value = await api.get(
+      `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/monitor/resources`,
+      { range: trendRange.value },
+      true
+    )
+  } catch {
+    customResources.value = null
+  }
+}
+
+watch(trendRange, () => {
+  loadTrendResources()
+})
+
+const activeResources = computed(() => customResources.value || overview.value?.resources)
+
+const cpuSeries = computed(() => extractSeries(activeResources.value?.cpu, cpuPercent.value))
+const memSeries = computed(() => extractSeries(activeResources.value?.memory, memPercent.value))
 const tempBase = computed(() => (typeof cpuTemp.value === 'number' ? cpuTemp.value : 0))
-const tempSeries = computed(() => extractSeries(overview.value?.resources?.temp, tempBase.value))
+const tempSeries = computed(() => extractSeries(activeResources.value?.temp || activeResources.value?.cputemp, tempBase.value))
 
 const cpuChartOpt = computed(() => buildAreaOption('#2b7fff', cpuSeries.value, 'zero'))
 const memChartOpt = computed(() => buildAreaOption('#3b82f6', memSeries.value, 'auto'))
@@ -787,6 +815,8 @@ function formatTime(t: string) {
 watch(
   () => store.activeRouterId,
   () => {
+    customResources.value = null
+    if (trendRange.value !== 'hour') trendRange.value = 'hour'
     loadData()
     startPolling()
   }

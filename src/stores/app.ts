@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { api, setActiveRouterHeader, getStoredApiKey } from '@/api/client'
+import { api, setActiveRouterHeader, getStoredApiKey, getRouterGeneration } from '@/api/client'
 
 export interface RouterItem {
   id: number
@@ -129,11 +129,14 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function loadFleetHealth() {
+    const gen = getRouterGeneration()
     try {
-      const res = await api.get<FleetHealthItem[]>('/api/v1/routers/health', undefined, true)
-      fleetHealth.value = Array.isArray(res) ? res : []
+      const res = await api.get<any>('/api/v1/routers/health', undefined, true)
+      if (gen !== getRouterGeneration()) return
+      const list = Array.isArray(res) ? res : Array.isArray(res?.health) ? res.health : []
+      fleetHealth.value = list
     } catch {
-      fleetHealth.value = []
+      if (gen === getRouterGeneration()) fleetHealth.value = []
     }
   }
 
