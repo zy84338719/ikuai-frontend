@@ -18,8 +18,12 @@ export function setStoredApiKey(key: string) {
 }
 
 let currentRouterId = ''
+let globalDryRun = false
 export function setActiveRouterHeader(id: string) {
   currentRouterId = id
+}
+export function setGlobalDryRun(enabled: boolean) {
+  globalDryRun = enabled
 }
 
 function buildHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -44,15 +48,16 @@ async function request<T = any>(
   opts?: { body?: any; query?: Record<string, any>; dryRun?: boolean; silent?: boolean }
 ): Promise<T> {
   let url = path
+  const effectiveDryRun = opts?.dryRun ?? (globalDryRun && method !== 'GET' && !path.includes('dry_run='))
   if (opts?.query) {
     const sp = new URLSearchParams()
     for (const [k, v] of Object.entries(opts.query)) {
       if (v !== undefined && v !== null && v !== '') sp.set(k, String(v))
     }
-    if (opts.dryRun) sp.set('dry_run', '1')
+    if (effectiveDryRun) sp.set('dry_run', '1')
     const qs = sp.toString()
     if (qs) url += (url.includes('?') ? '&' : '?') + qs
-  } else if (opts?.dryRun) {
+  } else if (effectiveDryRun) {
     url += (url.includes('?') ? '&' : '?') + 'dry_run=1'
   }
 

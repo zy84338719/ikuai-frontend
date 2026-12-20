@@ -17,6 +17,7 @@
         </p>
       </div>
       <div class="page-actions">
+        <a-button size="small" @click="store.openCopilotWithPrompt('请帮我体检并分析当前路由器的 CPU/内存/接口流量与在线终端')">问 AI</a-button>
         <a-button size="small" :loading="checkingHealth" @click="runHealthCheck">快速体检</a-button>
         <a-button size="small" @click="router.push('/wall')">只读大屏</a-button>
         <a-button size="small" @click="store.setPauseRefresh(!store.pauseRefresh)">
@@ -26,17 +27,47 @@
       </div>
     </div>
 
+    <!-- Fleet Multi-Router Health Strip -->
+    <div v-if="store.routers.length > 0" class="fleet-strip-grid">
+      <div
+        v-for="rt in store.routers"
+        :key="rt.name"
+        class="fleet-strip-card"
+        :style="rt.name === store.activeRouterId ? { borderColor: 'var(--ui-primary)', background: 'var(--ui-primary-soft)' } : undefined"
+        @click="onSelectFleetRouter(rt.name)"
+      >
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+            <span class="live-dot" :class="{ offline: rt.last_status === 'offline' }" />
+            <strong style="font-size: 13px; color: var(--ui-text-highlighted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+              {{ rt.comment || rt.name }}
+            </strong>
+          </div>
+          <a-tag :color="rt.mode === 'agent' ? 'purple' : 'blue'" style="margin: 0; font-size: 10px">
+            {{ rt.mode === 'agent' ? 'Agent' : '直连' }}
+          </a-tag>
+        </div>
+        <div class="tabular-nums" style="margin-top: 6px; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ui-text-muted)">
+          <span>{{ rt.router_version || 'iKuai v4' }}</span>
+          <span>{{ rt.last_latency > 0 ? `${rt.last_latency} ms` : (rt.base_url || '已接入') }}</span>
+        </div>
+      </div>
+      <div class="fleet-strip-card" style="display: flex; align-items: center; justify-content: center; border-style: dashed; color: var(--ui-primary); font-weight: 600; font-size: 13px" @click="store.onboardingOpen = true">
+        + 接入新路由
+      </div>
+    </div>
+
     <a-alert
       v-if="!store.activeRouterId"
       type="info"
       show-icon
       message="还没有添加路由器"
-      description="你可以添加直连爱快路由器（v4 Token），或前往「跨网 Agent」生成一次性配对令牌让分支路由器主动连入。"
-      style="border-radius: 14px"
+      description="你可以使用三步向导快速接入直连爱快路由器（v4 Token + Web 凭据），或前往「跨网 Agent」生成一次性配对令牌让分支路由器主动连入。"
+      style="border-radius: 12px"
     >
       <template #action>
         <a-space>
-          <a-button size="small" type="primary" @click="router.push('/settings?tab=routers')">添加路由器</a-button>
+          <a-button size="small" type="primary" @click="store.onboardingOpen = true">三步接入向导</a-button>
           <a-button size="small" @click="router.push('/agents')">跨网 Agent</a-button>
         </a-space>
       </template>
@@ -323,6 +354,12 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+}
+
+function onSelectFleetRouter(name: string) {
+  if (name === store.activeRouterId) return
+  store.setActiveRouter(name)
+  loadData()
 }
 
 async function runHealthCheck() {

@@ -293,7 +293,7 @@
             </div>
             <div v-for="(t, ti) in r.turns || []" :key="ti" style="padding-left: 10px; border-left: 2px solid var(--ui-border-card); font-size: 12px">
               <div style="color: var(--ui-text-muted); margin-bottom: 4px">
-                Turn #{{ ti + 1 }} · {{ t.prompt_tokens || 0 }}/{{ t.completion_tokens || 0 }} tok
+                Turn #{{ Number(ti) + 1 }} · {{ t.prompt_tokens || 0 }}/{{ t.completion_tokens || 0 }} tok
               </div>
               <div v-for="tc in t.tool_calls || []" :key="tc.call_id" style="margin-bottom: 2px">
                 <a-tag :color="tc.ok ? 'green' : 'red'" style="margin: 0 6px 0 0">{{ tc.ok ? 'OK' : 'ERR' }}</a-tag>
@@ -309,7 +309,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { message } from 'ant-design-vue'

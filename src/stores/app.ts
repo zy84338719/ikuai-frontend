@@ -22,15 +22,36 @@ export interface RouterItem {
   token_masked: string
 }
 
+export interface FleetHealthItem {
+  router_name: string
+  mode: 'direct' | 'agent'
+  online: boolean
+  latency_ms: number
+  version?: string
+  cpu_percent?: number
+  mem_percent?: number
+  online_clients?: number
+  error?: string
+}
+
 export const useAppStore = defineStore('app', () => {
   const routers = ref<RouterItem[]>([])
+  const fleetHealth = ref<FleetHealthItem[]>([])
   const activeRouterName = ref<string>(localStorage.getItem('ikuai_active_router') || '')
   const authEnabled = ref(false)
   const authenticated = ref(true)
   const darkMode = ref(localStorage.getItem('ikuai_theme') === 'dark')
+  const sidebarCollapsed = ref(localStorage.getItem('ikuai_sidebar_collapsed') === '1')
+  const dryRun = ref(localStorage.getItem('ikuai_dry_run') === '1')
   const refreshInterval = ref<number>(Number(localStorage.getItem('ikuai_refresh_sec') || 5))
   const pauseRefresh = ref<boolean>(localStorage.getItem('ikuai_pause') === '1')
   const llmConfigured = ref(false)
+
+  // Global overlays
+  const cmdPaletteOpen = ref(false)
+  const onboardingOpen = ref(false)
+  const copilotOpen = ref(false)
+  const aiContextHint = ref('')
 
   const activeRouter = computed(() =>
     routers.value.find((r) => r.name === activeRouterName.value) || routers.value[0] || null
@@ -48,6 +69,16 @@ export const useAppStore = defineStore('app', () => {
     applyTheme()
   }
 
+  function toggleSidebar() {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+    localStorage.setItem('ikuai_sidebar_collapsed', sidebarCollapsed.value ? '1' : '0')
+  }
+
+  function setDryRun(val: boolean) {
+    dryRun.value = val
+    localStorage.setItem('ikuai_dry_run', val ? '1' : '0')
+  }
+
   function setRefreshInterval(sec: number) {
     refreshInterval.value = sec
     localStorage.setItem('ikuai_refresh_sec', String(sec))
@@ -62,6 +93,11 @@ export const useAppStore = defineStore('app', () => {
     activeRouterName.value = name
     localStorage.setItem('ikuai_active_router', name)
     setActiveRouterHeader(name)
+  }
+
+  function openCopilotWithPrompt(hint: string) {
+    aiContextHint.value = hint
+    copilotOpen.value = true
   }
 
   async function checkAuth() {
@@ -83,12 +119,21 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function loadRouters() {
-    const list = await api.get<RouterItem[]>('/api/v1/routers')
+    const list = await api.get<RouterItem[]>('/api/v1/routers', undefined, true)
     routers.value = Array.isArray(list) ? list : []
     if (!activeRouterName.value && routers.value.length > 0) {
       setActiveRouter(routers.value[0].name)
     } else if (activeRouterName.value) {
       setActiveRouterHeader(activeRouterName.value)
+    }
+  }
+
+  async function loadFleetHealth() {
+    try {
+      const res = await api.get<FleetHealthItem[]>('/api/v1/routers/health', undefined, true)
+      fleetHealth.value = Array.isArray(res) ? res : []
+    } catch {
+      fleetHealth.value = []
     }
   }
 
@@ -103,21 +148,32 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     routers,
+    fleetHealth,
     activeRouter,
     activeRouterId,
     authEnabled,
     authenticated,
     darkMode,
+    sidebarCollapsed,
+    dryRun,
     refreshInterval,
     pauseRefresh,
     llmConfigured,
+    cmdPaletteOpen,
+    onboardingOpen,
+    copilotOpen,
+    aiContextHint,
     applyTheme,
     setDarkMode,
+    toggleSidebar,
+    setDryRun,
     setRefreshInterval,
     setPauseRefresh,
     setActiveRouter,
+    openCopilotWithPrompt,
     checkAuth,
     loadRouters,
+    loadFleetHealth,
     loadLLMStatus,
   }
 })

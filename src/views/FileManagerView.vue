@@ -233,7 +233,7 @@ async function submitMkdir() {
   if (!newDirName.value.trim()) return
   submitting.value = true
   try {
-    await api.post(`${baseUrl()}/files/mkdir${dryRun.value ? '?dry_run=1' : ''}`, { path: currentPath.value, name: newDirName.value.trim() }, true)
+    await api.post(`${baseUrl()}/files/mkdir${dryRun.value ? '?dry_run=1' : ''}`, { path: currentPath.value, name: newDirName.value.trim() }, { silent: true })
     message.success(dryRun.value ? '演练完成' : '目录创建成功')
     mkdirModal.value = false
     if (!dryRun.value) await loadFiles()
@@ -257,7 +257,7 @@ async function submitRename() {
     await api.post(
       `${baseUrl()}/files/rename${dryRun.value ? '?dry_run=1' : ''}`,
       { path: currentPath.value, old_name: renameOld.value, new_name: renameNew.value.trim() },
-      true
+      { silent: true }
     )
     message.success(dryRun.value ? '演练完成' : '重命名成功')
     renameModal.value = false
@@ -271,7 +271,7 @@ async function submitRename() {
 
 async function removeFile(name: string) {
   try {
-    await api.post(`${baseUrl()}/files/remove${dryRun.value ? '?dry_run=1' : ''}`, { path: currentPath.value, name }, true)
+    await api.post(`${baseUrl()}/files/remove${dryRun.value ? '?dry_run=1' : ''}`, { path: currentPath.value, name }, { silent: true })
     message.success(dryRun.value ? '演练完成' : '删除成功')
     if (!dryRun.value) await loadFiles()
   } catch (e: any) {
@@ -288,7 +288,7 @@ function openRaidEdit(rec: any) {
 async function submitRaidEdit() {
   submitting.value = true
   try {
-    await api.put(`${baseUrl()}/raid/${encodeURIComponent(raidEditId.value)}${dryRun.value ? '?dry_run=1' : ''}`, { comment: raidComment.value }, true)
+    await api.put(`${baseUrl()}/raid/${encodeURIComponent(raidEditId.value)}${dryRun.value ? '?dry_run=1' : ''}`, { comment: raidComment.value }, { silent: true })
     message.success(dryRun.value ? '演练完成' : '备注已更新')
     raidModal.value = false
     if (!dryRun.value) await loadRaids()
@@ -301,7 +301,7 @@ async function submitRaidEdit() {
 
 async function deleteRaid(id: any) {
   try {
-    await api.del(`${baseUrl()}/raid/${encodeURIComponent(String(id))}${dryRun.value ? '?dry_run=1' : ''}`, true)
+    await api.del(`${baseUrl()}/raid/${encodeURIComponent(String(id))}${dryRun.value ? '?dry_run=1' : ''}`, { silent: true })
     message.success(dryRun.value ? '演练完成' : 'RAID 已删除')
     if (!dryRun.value) await loadRaids()
   } catch (e: any) {

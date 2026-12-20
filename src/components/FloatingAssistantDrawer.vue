@@ -1,25 +1,42 @@
 <template>
   <div>
-    <a-button
+    <button
       v-if="route.name !== 'assistant'"
-      type="primary"
-      shape="circle"
-      size="large"
+      type="button"
       class="floating-ai-btn"
       @click="open = true"
     >
-      <template #icon><RobotOutlined /></template>
-    </a-button>
+      <RobotOutlined style="font-size: 17px" />
+      <span>AI 助手</span>
+    </button>
 
     <a-drawer
       v-model:open="open"
-      title="AI 运维助手"
+      title="AI 运维 Copilot"
       placement="right"
       :width="460"
     >
       <template #extra>
         <a-button size="small" @click="goFullPage">SOP 编排与全屏</a-button>
       </template>
+
+      <div
+        style="
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 7px 10px;
+          border-radius: 8px;
+          background: var(--ui-primary-soft);
+          color: var(--ui-primary);
+          font-size: 12px;
+          margin-bottom: 10px;
+        "
+      >
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+          <strong>上下文：</strong>{{ store.activeRouterId || '未选路由器' }} · {{ String(route.meta?.title || route.name || '概览') }}
+        </span>
+      </div>
 
       <a-alert
         v-if="!store.llmConfigured"
@@ -104,7 +121,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { RobotOutlined } from '@ant-design/icons-vue'
@@ -147,8 +164,22 @@ const store = useAppStore()
 const route = useRoute()
 const router = useRouter()
 
-const open = ref(false)
+const open = computed({
+  get: () => store.copilotOpen,
+  set: (v: boolean) => {
+    store.copilotOpen = v
+  },
+})
 const input = ref('')
+watch(
+  () => store.aiContextHint,
+  (hint) => {
+    if (hint) {
+      input.value = hint
+      store.aiContextHint = ''
+    }
+  }
+)
 const loading = ref(false)
 const sessionId = ref('')
 const listEl = ref<HTMLDivElement | null>(null)

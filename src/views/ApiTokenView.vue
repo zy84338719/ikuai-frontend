@@ -180,7 +180,7 @@ async function submitCreate() {
   }
   submitting.value = true
   try {
-    const res = await api.post(`${base()}${dryRun.value ? '?dry_run=1' : ''}`, form.value, true)
+    const res = await api.post(`${base()}${dryRun.value ? '?dry_run=1' : ''}`, form.value, { silent: true })
     if (dryRun.value) {
       message.info(`演练预览已生成：${JSON.stringify(res)}`)
     } else {
@@ -197,7 +197,7 @@ async function submitCreate() {
 
 async function deleteToken(id: number) {
   try {
-    const res = await api.post(`${base()}/delete${dryRun.value ? '?dry_run=1' : ''}`, { ids: [id] }, true)
+    const res = await api.post(`${base()}/delete${dryRun.value ? '?dry_run=1' : ''}`, { ids: [id] }, { silent: true })
     if (dryRun.value) {
       message.info(`演练预览已生成：${JSON.stringify(res)}`)
     } else {

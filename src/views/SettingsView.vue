@@ -19,7 +19,8 @@
             </div>
             <a-space>
               <a-button size="small" @click="refreshRoutersAndAgents">刷新状态</a-button>
-              <a-button size="small" type="primary" @click="openRouterModal()">添加直连路由器</a-button>
+              <a-button size="small" type="primary" @click="store.onboardingOpen = true">三步接入向导</a-button>
+              <a-button size="small" @click="openRouterModal()">手动添加</a-button>
               <a-button size="small" @click="router.push('/agents')">配对跨网 Agent（生成令牌）</a-button>
             </a-space>
           </div>

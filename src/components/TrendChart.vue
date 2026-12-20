@@ -1,15 +1,18 @@
 <template>
-  <div ref="el" :style="{ width: '100%', height: height ? `${height}px` : '100%', minHeight: height ? `${height}px` : '160px', flex: height ? undefined : 1 }" />
+  <div
+    ref="el"
+    :style="{ width: '100%', height: height ? `${height}px` : '100%', minHeight: height ? `${height}px` : '160px', flex: height ? undefined : 1 }"
+  />
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
-import { LineChart, PieChart, BarChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-echarts.use([LineChart, PieChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 const props = withDefaults(
   defineProps<{
@@ -29,10 +32,8 @@ function render() {
     chart.dispose()
     chart = null
   }
-  chart = echarts.init(el.value, props.dark ? 'dark' : undefined, {
-    backgroundColor: 'transparent',
-  })
-  chart.setOption(props.option || {})
+  chart = echarts.init(el.value, props.dark ? 'dark' : undefined)
+  chart.setOption({ backgroundColor: 'transparent', ...(props.option || {}) }, { notMerge: true })
 }
 
 function onResize() {
@@ -50,7 +51,8 @@ watch(
     if (!chart || (prev && prev[1] !== props.dark)) {
       render()
     } else {
-      chart.setOption({ backgroundColor: 'transparent', ...(props.option || {}) }, true)
+      // Incremental smooth update for SSE real-time curves without full canvas teardown.
+      chart.setOption({ backgroundColor: 'transparent', ...(props.option || {}) }, { notMerge: false, lazyUpdate: true })
     }
   },
   { deep: true }

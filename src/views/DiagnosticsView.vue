@@ -4,55 +4,73 @@
       <div>
         <h1 class="page-title">网络诊断、抓包与组播</h1>
         <p class="page-desc">
-          对接爱快 4.0 原生 Ping / Traceroute / 宽带测速 / iPerf 吞吐测试 / tcpdump 抓包 / IGMP Proxy & IPTV & UDPXY 能力
+          对接爱快 4.0 原生 Ping / Traceroute / 宽带测速 / iPerf 吞吐测试 / tcpdump 抓包 / IGMP Proxy & IPTV & UDPXY
         </p>
       </div>
-      <a-space wrap>
-        <a-switch v-model:checked="dryRun" checked-children="演练" un-checked-children="实机" size="small" />
-        <a-button :loading="loading" @click="refreshCurrent">刷新</a-button>
-      </a-space>
+      <div class="page-actions">
+        <a-button
+          size="small"
+          @click="store.openCopilotWithPrompt('帮我检查当前路由器的线路连通性、抓包任务与组播 IPTV 配置')"
+        >
+          问 AI
+        </a-button>
+        <a-button type="primary" size="small" :loading="loading" @click="refreshCurrent">刷新</a-button>
+      </div>
     </div>
 
     <a-tabs v-model:activeKey="activeTab" @change="refreshCurrent">
+      <!-- 1. Ping -->
       <a-tab-pane key="ping" tab="Ping 探测">
         <div class="panel-card">
+          <div class="panel-title">
+            <span>连通性探测 (Ping)</span>
+            <a-space>
+              <a-button size="small" type="primary" :loading="runningDiag === 'ping'" @click="startPing">开始 Ping</a-button>
+              <a-button size="small" :disabled="runningDiag !== 'ping'" @click="stopPing">停止</a-button>
+            </a-space>
+          </div>
           <a-space wrap style="margin-bottom: 12px">
             <a-select v-model:value="pingForm.interface" size="small" style="width: 140px" placeholder="出口接口">
               <a-select-option v-for="i in pingIfaces" :key="i" :value="i">{{ i }}</a-select-option>
             </a-select>
-            <a-input v-model:value="pingForm.host" size="small" style="width: 220px" placeholder="目标 IP 或域名" />
-            <a-select v-model:value="pingForm.proto" size="small" style="width: 90px">
+            <a-input v-model:value="pingForm.host" size="small" style="width: 240px" placeholder="目标 IP 或域名" />
+            <a-select v-model:value="pingForm.proto" size="small" style="width: 95px">
               <a-select-option value="ipv4">IPv4</a-select-option>
               <a-select-option value="ipv6">IPv6</a-select-option>
             </a-select>
             <a-input-number v-model:value="pingForm.count" size="small" :min="1" :max="100" addon-after="次" />
-            <a-button type="primary" size="small" @click="startPing">开始 Ping</a-button>
-            <a-button size="small" @click="stopPing">停止</a-button>
           </a-space>
-          <pre style="background: var(--ui-bg-subtle, #f5f5f5); padding: 12px; border-radius: 6px; min-height: 160px; max-height: 360px; overflow: auto; font-size: 12px">{{ pingOutput || '暂无 Ping 输出' }}</pre>
+          <pre class="ops-code-block" style="min-height: 180px; max-height: 360px">{{ pingOutput || '点击「开始 Ping」实时探测目标主机连通性...' }}</pre>
         </div>
       </a-tab-pane>
 
+      <!-- 2. Traceroute -->
       <a-tab-pane key="traceroute" tab="路由追踪">
         <div class="panel-card">
+          <div class="panel-title">
+            <span>路由跳数追踪 (Traceroute)</span>
+            <a-space>
+              <a-button size="small" type="primary" :loading="runningDiag === 'trace'" @click="startTrace">开始追踪</a-button>
+              <a-button size="small" :disabled="runningDiag !== 'trace'" @click="stopTrace">停止</a-button>
+            </a-space>
+          </div>
           <a-space wrap style="margin-bottom: 12px">
             <a-select v-model:value="traceForm.interface" size="small" style="width: 140px" placeholder="出口接口">
               <a-select-option v-for="i in traceIfaces" :key="i" :value="i">{{ i }}</a-select-option>
             </a-select>
-            <a-input v-model:value="traceForm.host" size="small" style="width: 220px" placeholder="目标 IP 或域名" />
+            <a-input v-model:value="traceForm.host" size="small" style="width: 240px" placeholder="目标 IP 或域名" />
             <a-input-number v-model:value="traceForm.max" size="small" :min="1" :max="30" addon-after="跳" />
-            <a-button type="primary" size="small" @click="startTrace">开始追踪</a-button>
-            <a-button size="small" @click="stopTrace">停止</a-button>
           </a-space>
-          <pre style="background: var(--ui-bg-subtle, #f5f5f5); padding: 12px; border-radius: 6px; min-height: 160px; max-height: 360px; overflow: auto; font-size: 12px">{{ traceOutput || '暂无 Traceroute 输出' }}</pre>
+          <pre class="ops-code-block" style="min-height: 180px; max-height: 360px">{{ traceOutput || '点击「开始追踪」查看逐跳路由节点与往返延迟...' }}</pre>
         </div>
       </a-tab-pane>
 
+      <!-- 3. Speedtest & iPerf -->
       <a-tab-pane key="speedtest" tab="宽带测速 & iPerf">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px">
-          <div class="panel-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
-              <strong>WAN 宽带测速 (speedtest)</strong>
+          <div class="panel-card" style="margin: 0">
+            <div class="panel-title">
+              <span>WAN 宽带测速 (speedtest)</span>
               <a-space size="small">
                 <a-button type="primary" size="small" @click="startSpeedtest(['all'])">全口测速</a-button>
                 <a-button size="small" @click="stopSpeedtest">停止</a-button>
@@ -67,10 +85,11 @@
             </a-table>
           </div>
 
-          <div class="panel-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
-              <strong>吞吐测试 / iPerf (iperf)</strong>
+          <div class="panel-card" style="margin: 0">
+            <div class="panel-title">
+              <span>吞吐测试 / iPerf (iperf)</span>
               <a-space size="small">
+                <a-button size="small" @click="saveIperfServer">保存服务端</a-button>
                 <a-button type="primary" size="small" @click="startIperf">发起测试</a-button>
                 <a-button size="small" @click="stopIperf">停止</a-button>
               </a-space>
@@ -104,13 +123,14 @@
         </div>
       </a-tab-pane>
 
+      <!-- 4. Packet Capture (tcpdump) -->
       <a-tab-pane key="captures" tab="抓包管理 (tcpdump)">
         <div class="panel-card">
-          <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center">
-            <span style="font-size: 12px; color: var(--ui-text-muted)">
-              可用抓包接口：{{ captureIfaces.join(' / ') || '—' }}
+          <div class="panel-title">
+            <span>抓包任务列表 (tcpdump)</span>
+            <span style="font-size: 12px; font-weight: 400; color: var(--ui-text-muted)">
+              可用接口：{{ captureIfaces.join(' / ') || '—' }}
             </span>
-            <span class="tabular-nums" style="font-size: 12px">任务 {{ captures.length }} 项</span>
           </div>
           <a-table :dataSource="captures" :columns="capCols" row-key="id" size="small" :pagination="false">
             <template #bodyCell="{ column, record }">
@@ -126,19 +146,56 @@
         </div>
       </a-tab-pane>
 
+      <!-- 5. Multicast / IPTV / UDPXY (Zero raw <pre>!) -->
       <a-tab-pane key="multicast" tab="组播 / IPTV / UDPXY">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px">
-          <div class="panel-card">
-            <strong>IGMP 代理 (igmp_proxy)</strong>
-            <pre style="margin-top: 8px; background: var(--ui-bg-subtle, #f5f5f5); padding: 10px; border-radius: 6px; font-size: 12px; overflow: auto">{{ JSON.stringify(multicast.igmp_proxy || {}, null, 2) }}</pre>
+          <div class="panel-card" style="margin: 0">
+            <div class="panel-title">
+              <span>IGMP 代理 (igmp_proxy)</span>
+              <a-switch :checked="igmpEnabled" @change="(v: any) => saveIgmp(Boolean(v))" />
+            </div>
+            <a-descriptions bordered size="small" :column="1">
+              <a-descriptions-item label="启用状态">{{ igmpEnabled ? '已开启' : '已关闭' }}</a-descriptions-item>
+              <a-descriptions-item label="IGMP 版本">v{{ igmpCfg.version || '3' }}</a-descriptions-item>
+              <a-descriptions-item label="上行 WAN">{{ igmpCfg.upstream || '未指定' }}</a-descriptions-item>
+              <a-descriptions-item label="下行 LAN">{{ igmpCfg.downstream || '未指定' }}</a-descriptions-item>
+              <a-descriptions-item label="可用接口">
+                WAN: {{ igmpMeta.wan_interface.join(', ') || '—' }} / LAN: {{ igmpMeta.lan_interface.join(', ') || '—' }}
+              </a-descriptions-item>
+            </a-descriptions>
           </div>
-          <div class="panel-card">
-            <strong>IPTV 单线复用 (iptv)</strong>
-            <pre style="margin-top: 8px; background: var(--ui-bg-subtle, #f5f5f5); padding: 10px; border-radius: 6px; font-size: 12px; overflow: auto">{{ JSON.stringify(multicast.iptv || {}, null, 2) }}</pre>
+
+          <div class="panel-card" style="margin: 0">
+            <div class="panel-title">
+              <span>IPTV 单线复用 (iptv)</span>
+              <a-switch :checked="iptvEnabled" @change="(v: any) => saveIptv(Boolean(v))" />
+            </div>
+            <a-descriptions bordered size="small" :column="1">
+              <a-descriptions-item label="启用状态">{{ iptvEnabled ? '已开启' : '已关闭' }}</a-descriptions-item>
+              <a-descriptions-item label="上行口 / VLAN">{{ iptvCfg.wan_iface || '—' }} (VLAN {{ iptvCfg.wan_vlanid || '—' }})</a-descriptions-item>
+              <a-descriptions-item label="下行口 / VLAN">{{ iptvCfg.lan_iface || '—' }} (VLAN {{ iptvCfg.lan_vlanid || '—' }})</a-descriptions-item>
+              <a-descriptions-item label="物理网口信息">{{ Object.keys(multicast.iptv?.ether_info || {}).length }} 个物理网口已识别</a-descriptions-item>
+            </a-descriptions>
           </div>
-          <div class="panel-card">
-            <strong>UDPXY 组播转 HTTP (udp_proxy)</strong>
-            <pre style="margin-top: 8px; background: var(--ui-bg-subtle, #f5f5f5); padding: 10px; border-radius: 6px; font-size: 12px; overflow: auto">{{ JSON.stringify(multicast.udp_proxy || {}, null, 2) }}</pre>
+
+          <div class="panel-card" style="margin: 0">
+            <div class="panel-title">
+              <span>UDPXY 组播转 HTTP (udp_proxy)</span>
+              <span class="section-count-badge tabular-nums">{{ udpxyList.length }}</span>
+            </div>
+            <a-empty v-if="udpxyList.length === 0" description="暂无 UDPXY 转发实例" />
+            <a-table v-else :dataSource="udpxyList" :columns="udpxyCols" row-key="id" size="small" :pagination="false">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'actions'">
+                  <a-space size="small">
+                    <a-button size="small" @click="udpxyAction(record.id, record.enabled === 'yes' ? 'down' : 'up')">
+                      {{ record.enabled === 'yes' ? '停用' : '启用' }}
+                    </a-button>
+                    <a-button size="small" danger @click="udpxyAction(record.id, 'del')">删除</a-button>
+                  </a-space>
+                </template>
+              </template>
+            </a-table>
           </div>
         </div>
       </a-tab-pane>
@@ -147,7 +204,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
@@ -155,7 +212,7 @@ import { useAppStore } from '@/stores/app'
 const store = useAppStore()
 const activeTab = ref('ping')
 const loading = ref(false)
-const dryRun = ref(false)
+const runningDiag = ref<'' | 'ping' | 'trace'>('')
 
 const pingIfaces = ref<string[]>(['auto'])
 const traceIfaces = ref<string[]>(['auto'])
@@ -172,20 +229,35 @@ const captureIfaces = ref<string[]>([])
 const captures = ref<any[]>([])
 const multicast = ref<any>({})
 
+const igmpCfg = computed(() => multicast.value.igmp_proxy?.data?.[0] || {})
+const igmpEnabled = computed(() => igmpCfg.value.enabled === 'yes')
+const igmpMeta = computed(() => ({
+  lan_interface: flattenIfaces(multicast.value.igmp_proxy?.lan_interface),
+  wan_interface: flattenIfaces(multicast.value.igmp_proxy?.wan_interface),
+}))
+const iptvCfg = computed(() => multicast.value.iptv?.data?.[0] || {})
+const iptvEnabled = computed(() => iptvCfg.value.enabled === 'yes')
+const udpxyList = computed(() => (Array.isArray(multicast.value.udp_proxy?.data) ? multicast.value.udp_proxy.data : []))
+
 const speedCols = [
   { title: '接口', dataIndex: 'interface', width: 90 },
   { title: '运营商', dataIndex: 'isp', width: 90 },
   { title: 'IP 地址', dataIndex: 'ip' },
   { title: '操作', key: 'actions', width: 80 },
 ]
-
 const capCols = [
   { title: 'ID', dataIndex: 'id', width: 70 },
   { title: '名称', dataIndex: 'name', width: 160 },
   { title: '接口', dataIndex: 'interface', width: 110 },
   { title: '状态', dataIndex: 'status', width: 90 },
   { title: '抓包条件', dataIndex: 'filter' },
-  { title: '操作', key: 'actions', width: 170 },
+  { title: '操作', key: 'actions', width: 160 },
+]
+const udpxyCols = [
+  { title: '名称', dataIndex: 'tagname' },
+  { title: '端口', dataIndex: 'port', width: 90 },
+  { title: '状态', dataIndex: 'enabled', width: 70 },
+  { title: '操作', key: 'actions', width: 130 },
 ]
 
 function base() {
@@ -193,35 +265,45 @@ function base() {
 }
 
 function flattenIfaces(list: any): string[] {
-  if (!Array.isArray(list)) return ['auto']
-  const out = list.map((x) => (Array.isArray(x) ? String(x[0]) : String(x))).filter(Boolean)
-  return out.length ? out : ['auto']
+  if (!Array.isArray(list)) return []
+  return list.map((x) => (Array.isArray(x) ? String(x[0]) : String(x))).filter(Boolean)
+}
+
+function stopTimer() {
+  if (diagTimer) {
+    clearInterval(diagTimer)
+    diagTimer = null
+  }
 }
 
 async function loadDiagIfaces() {
   const res = await api.get(`${base()}/diagnostics/interfaces`, undefined, true)
   pingIfaces.value = flattenIfaces(res?.ping?.interface)
+  if (!pingIfaces.value.length) pingIfaces.value = ['auto']
   traceIfaces.value = flattenIfaces(res?.traceroute?.interface)
+  if (!traceIfaces.value.length) traceIfaces.value = ['auto']
 }
 
 async function pollPing() {
   try {
     const res = await api.get(`${base()}/diagnostics/ping`, undefined, true)
     const rows = Array.isArray(res?.data) ? res.data : []
-    pingOutput.value = rows[0]?.response || JSON.stringify(res, null, 2)
-    if (rows[0]?.status === 0 && diagTimer) {
-      clearInterval(diagTimer)
-      diagTimer = null
+    pingOutput.value = rows[0]?.response || '等待 Ping 输出...'
+    if (rows[0]?.status === 0) {
+      stopTimer()
+      runningDiag.value = ''
     }
   } catch {}
 }
 
 async function startPing() {
   try {
-    await api.post(`${base()}/diagnostics/ping/start${dryRun.value ? '?dry_run=1' : ''}`, pingForm.value, true)
-    message.success(dryRun.value ? 'Ping 演练完成' : 'Ping 已启动')
-    if (!dryRun.value) {
-      if (diagTimer) clearInterval(diagTimer)
+    await api.post(`${base()}/diagnostics/ping/start`, pingForm.value, { silent: true })
+    message.success(store.dryRun ? 'Ping 演练预览完成' : 'Ping 已启动')
+    if (!store.dryRun) {
+      stopTimer()
+      runningDiag.value = 'ping'
+      pingOutput.value = '探测中...'
       diagTimer = setInterval(pollPing, 1500)
       pollPing()
     }
@@ -231,12 +313,10 @@ async function startPing() {
 }
 
 async function stopPing() {
-  if (diagTimer) {
-    clearInterval(diagTimer)
-    diagTimer = null
-  }
+  stopTimer()
+  runningDiag.value = ''
   try {
-    await api.post(`${base()}/diagnostics/ping/stop${dryRun.value ? '?dry_run=1' : ''}`, {}, true)
+    await api.post(`${base()}/diagnostics/ping/stop`, {}, { silent: true })
     message.success('已停止 Ping')
   } catch (e: any) {
     message.error(e?.message || '停止失败')
@@ -247,20 +327,22 @@ async function pollTrace() {
   try {
     const res = await api.get(`${base()}/diagnostics/traceroute`, undefined, true)
     const rows = Array.isArray(res?.data) ? res.data : []
-    traceOutput.value = rows[0]?.response || JSON.stringify(res, null, 2)
-    if (rows[0]?.status === 0 && diagTimer) {
-      clearInterval(diagTimer)
-      diagTimer = null
+    traceOutput.value = rows[0]?.response || '等待 Traceroute 输出...'
+    if (rows[0]?.status === 0) {
+      stopTimer()
+      runningDiag.value = ''
     }
   } catch {}
 }
 
 async function startTrace() {
   try {
-    await api.post(`${base()}/diagnostics/traceroute/start${dryRun.value ? '?dry_run=1' : ''}`, traceForm.value, true)
-    message.success(dryRun.value ? 'Traceroute 演练完成' : 'Traceroute 已启动')
-    if (!dryRun.value) {
-      if (diagTimer) clearInterval(diagTimer)
+    await api.post(`${base()}/diagnostics/traceroute/start`, traceForm.value, { silent: true })
+    message.success(store.dryRun ? 'Traceroute 演练预览完成' : 'Traceroute 已启动')
+    if (!store.dryRun) {
+      stopTimer()
+      runningDiag.value = 'trace'
+      traceOutput.value = '追踪中...'
       diagTimer = setInterval(pollTrace, 1500)
       pollTrace()
     }
@@ -270,12 +352,10 @@ async function startTrace() {
 }
 
 async function stopTrace() {
-  if (diagTimer) {
-    clearInterval(diagTimer)
-    diagTimer = null
-  }
+  stopTimer()
+  runningDiag.value = ''
   try {
-    await api.post(`${base()}/diagnostics/traceroute/stop${dryRun.value ? '?dry_run=1' : ''}`, {}, true)
+    await api.post(`${base()}/diagnostics/traceroute/stop`, {}, { silent: true })
     message.success('已停止路由追踪')
   } catch (e: any) {
     message.error(e?.message || '停止失败')
@@ -293,8 +373,8 @@ async function loadSpeedAndIperf() {
 
 async function startSpeedtest(interfaces: string[]) {
   try {
-    await api.post(`${base()}/diagnostics/speedtest/start${dryRun.value ? '?dry_run=1' : ''}`, { interfaces }, true)
-    message.success(dryRun.value ? '测速演练完成' : '宽带测速已启动')
+    await api.post(`${base()}/diagnostics/speedtest/start`, { interfaces }, { silent: true })
+    message.success(store.dryRun ? '测速演练预览完成' : '宽带测速已启动')
   } catch (e: any) {
     message.error(e?.message || '启动测速失败')
   }
@@ -302,17 +382,26 @@ async function startSpeedtest(interfaces: string[]) {
 
 async function stopSpeedtest() {
   try {
-    await api.post(`${base()}/diagnostics/speedtest/stop${dryRun.value ? '?dry_run=1' : ''}`, {}, true)
+    await api.post(`${base()}/diagnostics/speedtest/stop`, {}, { silent: true })
     message.success('已停止测速')
   } catch (e: any) {
     message.error(e?.message || '停止测速失败')
   }
 }
 
+async function saveIperfServer() {
+  try {
+    await api.put(`${base()}/diagnostics/iperf/server`, { port: iperfForm.value.port, enabled: 'yes' }, { silent: true })
+    message.success(store.dryRun ? 'iPerf 服务端配置演练完成' : 'iPerf 服务端已保存')
+  } catch (e: any) {
+    message.error(e?.message || '保存失败')
+  }
+}
+
 async function startIperf() {
   try {
-    await api.post(`${base()}/diagnostics/iperf/start${dryRun.value ? '?dry_run=1' : ''}`, iperfForm.value, true)
-    message.success(dryRun.value ? 'iPerf 演练完成' : '吞吐测试已启动')
+    await api.post(`${base()}/diagnostics/iperf/start`, iperfForm.value, { silent: true })
+    message.success(store.dryRun ? 'iPerf 演练预览完成' : '吞吐测试已启动')
   } catch (e: any) {
     message.error(e?.message || '启动吞吐测试失败')
   }
@@ -320,7 +409,7 @@ async function startIperf() {
 
 async function stopIperf() {
   try {
-    await api.post(`${base()}/diagnostics/iperf/stop${dryRun.value ? '?dry_run=1' : ''}`, {}, true)
+    await api.post(`${base()}/diagnostics/iperf/stop`, {}, { silent: true })
     message.success('已停止吞吐测试')
   } catch (e: any) {
     message.error(e?.message || '停止失败')
@@ -338,16 +427,46 @@ async function loadCaptures() {
 
 async function capAction(id: any, action: string) {
   try {
-    await api.post(`${base()}/captures/${encodeURIComponent(String(id))}/${action}${dryRun.value ? '?dry_run=1' : ''}`, {}, true)
-    message.success('抓包操作已下发')
-    if (!dryRun.value) await loadCaptures()
+    await api.post(`${base()}/captures/${encodeURIComponent(String(id))}/${action}`, {}, { silent: true })
+    message.success(store.dryRun ? '演练完成' : '抓包操作已下发')
+    if (!store.dryRun) await loadCaptures()
   } catch (e: any) {
     message.error(e?.message || '抓包操作失败')
   }
 }
 
 async function loadMulticast() {
-  multicast.value = await api.get(`${base()}/multicast`, undefined, true)
+  multicast.value = (await api.get(`${base()}/multicast`, undefined, true)) || {}
+}
+
+async function saveIgmp(enabled: boolean) {
+  try {
+    await api.put(`${base()}/multicast/igmp`, { ...igmpCfg.value, enabled: enabled ? 'yes' : 'no' }, { silent: true })
+    message.success(store.dryRun ? 'IGMP 演练完成' : 'IGMP 代理配置已保存')
+    if (!store.dryRun) await loadMulticast()
+  } catch (e: any) {
+    message.error(e?.message || '保存失败')
+  }
+}
+
+async function saveIptv(enabled: boolean) {
+  try {
+    await api.put(`${base()}/multicast/iptv`, { ...iptvCfg.value, enabled: enabled ? 'yes' : 'no' }, { silent: true })
+    message.success(store.dryRun ? 'IPTV 演练完成' : 'IPTV 配置已保存')
+    if (!store.dryRun) await loadMulticast()
+  } catch (e: any) {
+    message.error(e?.message || '保存失败')
+  }
+}
+
+async function udpxyAction(id: any, action: string) {
+  try {
+    await api.post(`${base()}/multicast/udpxy/${encodeURIComponent(String(id))}/${action}`, {}, { silent: true })
+    message.success(store.dryRun ? 'UDPXY 演练完成' : 'UDPXY 操作已下发')
+    if (!store.dryRun) await loadMulticast()
+  } catch (e: any) {
+    message.error(e?.message || 'UDPXY 操作失败')
+  }
 }
 
 async function refreshCurrent() {
@@ -376,7 +495,5 @@ async function refreshCurrent() {
 
 watch(() => store.activeRouterId, () => refreshCurrent())
 onMounted(() => refreshCurrent())
-onUnmounted(() => {
-  if (diagTimer) clearInterval(diagTimer)
-})
+onUnmounted(() => stopTimer())
 </script>

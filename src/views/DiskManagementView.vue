@@ -364,7 +364,7 @@ async function submitBind() {
         mt_purpose: bindForm.value.mt_purpose,
         mt_name: bindForm.value.mt_purpose === 1 ? bindForm.value.mt_name.trim() : '',
       },
-      true
+      { silent: true }
     )
     if (dryRun.value) {
       message.info(`演练预览已生成：${JSON.stringify(res)}`)
@@ -414,7 +414,7 @@ async function submitPartition() {
         disk: activeDisk.value.disk,
         sizes_gb: partSizesGb.value,
       },
-      true
+      { silent: true }
     )
     if (dryRun.value) {
       message.info(`演练预览已生成：${JSON.stringify(res)}`)
@@ -439,7 +439,7 @@ async function doFormat(part: any) {
     const res = await api.post(
       `${disksBase()}/format${dryRun.value ? '?dry_run=1' : ''}`,
       { part: part.name },
-      true
+      { silent: true }
     )
     if (dryRun.value) {
       message.info(`演练预览已生成：${JSON.stringify(res)}`)

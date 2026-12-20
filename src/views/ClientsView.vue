@@ -20,7 +20,7 @@
           :key="t.key"
           class="pill-tab"
           :class="{ active: tab === t.key }"
-          @click="tab = t.key"
+          @click="tab = t.key as any"
         >
           {{ t.label }}
         </div>
