@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">安全与流控</h1>
-        <p class="page-desc">ACL、MAC 过滤、应用过滤、域名黑名单、连接数限制、终端标注与带宽限速</p>
+        <p class="page-desc">ACL、MAC 过滤、应用过滤、域名黑名单、URL 过滤、连接数限制、终端标注与带宽限速</p>
       </div>
       <a-space>
         <a-input-search v-model:value="keyword" placeholder="筛选规则" style="width: 220px" allow-clear />
@@ -13,7 +13,7 @@
     </div>
 
     <div class="panel-card">
-      <a-tabs v-model:activeKey="tab" @change="loadRules">
+      <a-tabs v-model:activeKey="tab">
         <a-tab-pane v-for="t in tabs" :key="t.key" :tab="t.label" />
       </a-tabs>
 
@@ -46,11 +46,37 @@
     <a-modal v-model:open="modal" :title="`新增${currentLabel}规则`" @ok="saveRule">
       <a-form layout="vertical">
         <a-form-item label="名称 / 标签" required>
-          <a-input v-model:value="form.tagname" />
+          <a-input v-model:value="form.tagname" placeholder="ASCII 标识，例如 rule_1" />
         </a-form-item>
-        <a-form-item :label="targetLabel" required>
+        <a-form-item v-if="isUrlTab" label="源地址范围 (src_addr)">
+          <a-input v-model:value="form.src_addr" placeholder="留空表示所有内网 IP，或填写 10.10.30.100" />
+        </a-form-item>
+        <a-form-item v-if="tab === 'url-black'" label="匹配 URL / 通配符" required>
+          <a-input v-model:value="form.target" placeholder="例如 *.ads.example.com/*" />
+        </a-form-item>
+        <a-form-item v-else-if="tab === 'url-keywords'" label="URL 关键字" required>
+          <a-input v-model:value="form.target" placeholder="例如 gambling 或 video" />
+        </a-form-item>
+        <template v-else-if="tab === 'url-redirect'">
+          <a-form-item label="原始 URL (src_url)" required>
+            <a-input v-model:value="form.src_url" placeholder="http://old.example.com/*" />
+          </a-form-item>
+          <a-form-item label="重定向目标 URL (dst_url)" required>
+            <a-input v-model:value="form.dst_url" placeholder="http://new.example.com" />
+          </a-form-item>
+        </template>
+        <template v-else-if="tab === 'url-replace'">
+          <a-form-item label="原字符串 / 匹配串 (old_url)" required>
+            <a-input v-model:value="form.old_url" placeholder="http://" />
+          </a-form-item>
+          <a-form-item label="替换字符串 (new_url)" required>
+            <a-input v-model:value="form.new_url" placeholder="https://" />
+          </a-form-item>
+        </template>
+        <a-form-item v-else :label="targetLabel" required>
           <a-input v-model:value="form.target" :placeholder="targetPlaceholder" />
         </a-form-item>
+
         <a-form-item v-if="tab === 'peerconn'" label="最大连接数">
           <a-input-number v-model:value="form.conn_num" :min="1" style="width: 100%" />
         </a-form-item>
@@ -76,9 +102,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('acl')
 const keyword = ref('')
 const rows = ref<any[]>([])
 const macMode = ref('0')
@@ -87,6 +113,11 @@ const modal = ref(false)
 const form = reactive({
   tagname: '',
   target: '',
+  src_addr: '',
+  src_url: '',
+  dst_url: '',
+  old_url: '',
+  new_url: '',
   conn_num: 200,
   upload: 5000,
   action: 'drop',
@@ -98,12 +129,23 @@ const tabs = [
   { key: 'mac', label: 'MAC 过滤', path: '/security/mac-rules' },
   { key: 'l7', label: '应用过滤', path: '/security/l7-rules' },
   { key: 'domain', label: '域名黑名单', path: '/security/domain-blacklist-rules' },
+  { key: 'url-black', label: 'URL 黑名单', path: '/security/url-black-rules' },
+  { key: 'url-keywords', label: 'URL 关键字', path: '/security/url-keywords-rules' },
+  { key: 'url-redirect', label: 'URL 重定向', path: '/security/url-redirect-rules' },
+  { key: 'url-replace', label: 'URL 内容替换', path: '/security/url-replace-rules' },
   { key: 'peerconn', label: '连接数限制', path: '/security/conn-limit-rules' },
   { key: 'terminals', label: '终端标注', path: '/security/terminals' },
   { key: 'qos-ip', label: 'IP 限速', path: '/network/qos/ip' },
   { key: 'qos-mac', label: 'MAC 限速', path: '/network/qos/mac' },
 ]
 
+const tab = useTabQuery(
+  tabs.map((t) => t.key),
+  'acl',
+  () => loadRules()
+)
+
+const isUrlTab = computed(() => tab.value.startsWith('url-'))
 const currentLabel = computed(() => tabs.find((t) => t.key === tab.value)?.label || '')
 const currentPath = computed(() => tabs.find((t) => t.key === tab.value)?.path || '/security/acl-rules')
 
@@ -130,11 +172,15 @@ const cols = computed(() => [
 ])
 
 function formatTarget(r: any) {
+  if (r.src_url || r.dst_url) return `${r.src_url || ''} → ${r.dst_url || ''}`
+  if (r.old_url || r.new_url) return `${r.old_url || ''} ⇒ ${r.new_url || ''}`
+  if (r.url) return Array.isArray(r.url) ? r.url.join(', ') : String(r.url)
+  if (r.keyword) return Array.isArray(r.keyword) ? r.keyword.join(', ') : String(r.keyword)
   if (typeof r.mac === 'string') return r.mac
-  if (r.target?.custom) return r.target.custom.join(', ')
-  if (r.src_addr?.custom) return r.src_addr.custom.join(', ')
+  if (r.target?.custom) return Array.isArray(r.target.custom) ? r.target.custom.join(', ') : r.target.custom
+  if (r.src_addr?.custom) return Array.isArray(r.src_addr.custom) ? r.src_addr.custom.join(', ') : r.src_addr.custom
   if (r.domain) return r.domain
-  if (r.app_proto?.custom) return r.app_proto.custom.join(', ')
+  if (r.app_proto?.custom) return Array.isArray(r.app_proto.custom) ? r.app_proto.custom.join(', ') : r.app_proto.custom
   return r.ip_addr || r.src_addr || r.dst_addr || '—'
 }
 
@@ -175,6 +221,11 @@ async function onMacModeChange(e: any) {
 function openAdd() {
   form.tagname = ''
   form.target = ''
+  form.src_addr = ''
+  form.src_url = ''
+  form.dst_url = ''
+  form.old_url = ''
+  form.new_url = ''
   form.comment = ''
   modal.value = true
 }
@@ -185,7 +236,21 @@ async function saveRule() {
     tagname: form.tagname,
     comment: form.comment,
   }
-  if (tab.value === 'mac' || tab.value === 'terminals') {
+  if (tab.value === 'url-black') {
+    body.src_addr = { custom: form.src_addr, object: [] }
+    body.url = { custom: form.target, object: [] }
+  } else if (tab.value === 'url-keywords') {
+    body.src_addr = { custom: form.src_addr, object: [] }
+    body.keyword = { custom: form.target, object: [] }
+  } else if (tab.value === 'url-redirect') {
+    body.src_addr = { custom: form.src_addr, object: [] }
+    body.src_url = form.src_url
+    body.dst_url = form.dst_url
+  } else if (tab.value === 'url-replace') {
+    body.src_addr = { custom: form.src_addr, object: [] }
+    body.old_url = form.old_url
+    body.new_url = form.new_url
+  } else if (tab.value === 'mac' || tab.value === 'terminals') {
     body.mac = form.target
   } else if (tab.value === 'qos-mac' || tab.value === 'qos-ip') {
     body.target = { custom: form.target, object: [] }

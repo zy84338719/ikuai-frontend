@@ -81,9 +81,10 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('vpn-pptp')
+const tab = useTabQuery(['vpn-pptp', 'vpn-l2tp', 'vpn-openvpn', 'vpn-wg', 'wireless', 'auth'], 'vpn-pptp')
 const loading = ref(false)
 const serverCfg = ref<any>({})
 const items = ref<any[]>([])

@@ -46,9 +46,12 @@ onMounted(() => {
 
 watch(
   () => [props.option, props.dark],
-  () => {
-    if (!chart) render()
-    else chart.setOption(props.option || {}, true)
+  (_, prev) => {
+    if (!chart || (prev && prev[1] !== props.dark)) {
+      render()
+    } else {
+      chart.setOption({ backgroundColor: 'transparent', ...(props.option || {}) }, true)
+    }
   },
   { deep: true }
 )

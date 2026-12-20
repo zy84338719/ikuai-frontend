@@ -310,9 +310,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api, formatBytes } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('containers')
+const tab = useTabQuery(['containers', 'images', 'networks', 'compose', 'updates', 'server'], 'containers')
 const loading = ref(false)
 const acting = ref('')
 const checkingUpdates = ref(false)

@@ -122,12 +122,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const route = useRoute()
 const router = useRouter()
 
-const tab = ref(String(route.query.tab || 'routers'))
+const tab = useTabQuery(['routers', 'llm', 'prefs', 'appearance', 'about'], 'routers')
 const routerModal = ref(false)
 const editingName = ref('')
 

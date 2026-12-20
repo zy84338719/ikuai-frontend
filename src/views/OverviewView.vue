@@ -1,20 +1,26 @@
 <template>
   <div>
+    <!-- Sticky Page Header matching original .page-header -->
     <div class="page-header">
-      <div>
+      <div style="min-width: 0; flex: 1">
         <h1 class="page-title">概览</h1>
         <p class="page-desc">
-          <a-badge :status="overview?.online ? 'success' : 'error'" />
-          {{ store.activeRouter?.name || '未选择路由器' }}
-          <span v-if="overview?.system?.verinfo"> · {{ overview.system.verinfo }}</span>
+          <span
+            style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px"
+            :style="{ background: overview?.online ? '#22c55e' : '#ef4444' }"
+          />
+          <span>{{ overview?.online ? '在线' : '离线' }}</span>
+          <span v-if="sys.hostname"> · {{ sys.hostname }}</span>
+          <span v-else-if="store.activeRouter?.name"> · {{ store.activeRouter.name }}</span>
+          <span v-if="sys.verinfo"> · {{ sys.verinfo }}</span>
           <span v-if="overview?.updated_at"> · 更新于 {{ formatTime(overview.updated_at) }}</span>
         </p>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <div class="page-actions">
         <a-button size="middle" :loading="checkingHealth" @click="runHealthCheck">快速体检</a-button>
         <a-button size="middle" @click="router.push('/wall')">只读大屏</a-button>
         <a-button size="middle" @click="store.setPauseRefresh(!store.pauseRefresh)">
-          {{ store.pauseRefresh ? '恢复刷新' : '暂停' }}
+          {{ store.pauseRefresh ? '恢复' : '暂停' }}
         </a-button>
         <a-button type="primary" size="middle" :loading="loading" @click="loadData">刷新</a-button>
       </div>
@@ -26,7 +32,7 @@
       show-icon
       message="还没有添加路由器"
       description="你可以添加直连爱快路由器（v4 Token），或前往「跨网 Agent」生成一次性配对令牌让分支路由器主动连入。"
-      style="margin-bottom: 16px"
+      style="margin-bottom: 16px; border-radius: 14px"
     >
       <template #action>
         <a-space>
@@ -36,110 +42,153 @@
       </template>
     </a-alert>
 
-    <!-- 4 Core KPI Cards -->
+    <!-- 1. 2x2 Core KPI Grid (exact original layout) -->
     <div class="stat-grid">
       <div class="stat-card">
-        <div class="stat-label"><span>CPU 使用率</span><span>{{ cpuCores }} 核</span></div>
-        <div class="stat-value tabular-nums">{{ cpuPercent.toFixed(1) }}%</div>
-        <a-progress :percent="Math.min(100, Math.max(0, cpuPercent))" :show-info="false" size="small" />
-        <div class="stat-hint">{{ cpuFreq || '—' }} · 温度 {{ cpuTemp }}°C</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span>内存</span><span>{{ memUsedHuman }} / {{ memTotalHuman }}</span></div>
-        <div class="stat-value tabular-nums">{{ memPercent.toFixed(1) }}%</div>
-        <a-progress :percent="Math.min(100, Math.max(0, memPercent))" :show-info="false" size="small" />
-        <div class="stat-hint">运行时长 {{ uptimeHuman }}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">
-          <span>路由体检健康分</span>
-          <span>{{ healthAbnormal > 0 ? `异常 ${healthAbnormal} 项` : '状态良好' }}</span>
+        <div class="kpi-top">
+          <span>CPU 使用率</span>
+          <span>{{ cpuCores }} 核 · {{ cpuFreq || '—' }}</span>
         </div>
-        <div class="stat-value tabular-nums" :style="{ color: healthScore >= 0 && healthScore < 80 ? '#d97706' : '#16a34a' }">
-          {{ healthScore >= 0 ? `${healthScore} / 100` : '未体检' }}
+        <div class="kpi-number tabular-nums">{{ cpuPercent.toFixed(1) }}%</div>
+        <a-progress :percent="Math.min(100, Math.max(0, cpuPercent))" :show-info="false" size="small" stroke-color="#0066ff" />
+        <div class="kpi-hint">CPU 温度 {{ cpuTemp }}°C · 运行 {{ uptimeHuman }}</div>
+      </div>
+
+      <div class="stat-card">
+        <div class="kpi-top">
+          <span>内存</span>
+          <span>{{ memUsedHuman }} / {{ memTotalHuman }}</span>
         </div>
-        <a-progress :percent="Math.max(0, Math.min(100, healthScore))" :show-info="false" size="small" />
-        <div class="stat-hint">点击右上角「快速体检」实时刷新评分</div>
+        <div class="kpi-number tabular-nums">{{ memPercent.toFixed(0) }}%</div>
+        <a-progress :percent="Math.min(100, Math.max(0, memPercent))" :show-info="false" size="small" stroke-color="#0066ff" />
+        <div class="kpi-hint">路由体检健康分 {{ healthScore >= 0 ? `${healthScore} / 100` : '未体检' }}</div>
       </div>
+
       <div class="stat-card">
-        <div class="stat-label"><span>在线终端</span><span>{{ store.activeRouter?.mode === 'agent' ? 'Agent 上报' : '直连实时' }}</span></div>
-        <div class="stat-value tabular-nums" style="color: #16a34a">{{ clientsSummary.total }}</div>
-        <div class="stat-hint">有线 {{ clientsSummary.wired }} · 无线 {{ clientsSummary.wireless }}</div>
+        <div class="kpi-top">
+          <span>在线终端</span>
+          <span>{{ store.activeRouter?.mode === 'agent' ? 'Agent 上报' : '实时' }}</span>
+        </div>
+        <div class="kpi-number tabular-nums" style="color: var(--ui-success)">{{ clientsSummary.total }}</div>
+        <div class="kpi-hint">有线 {{ clientsSummary.wired }} · 无线 {{ clientsSummary.wireless }}</div>
       </div>
+
       <div class="stat-card">
-        <div class="stat-label"><span>连接数</span><span>TCP {{ tcpConn }} · UDP {{ udpConn }}</span></div>
-        <div class="stat-value tabular-nums">{{ totalConn }}</div>
-        <div class="stat-hint">下行 {{ dlRate }} · 上行 {{ ulRate }}</div>
+        <div class="kpi-top">
+          <span>连接数</span>
+          <span>TCP {{ tcpConn }} · UDP {{ udpConn }}</span>
+        </div>
+        <div class="kpi-number tabular-nums">{{ totalConn }}</div>
+        <div class="kpi-hint">异常告警 {{ healthAbnormal }} 项</div>
       </div>
     </div>
 
-    <!-- Realtime Rate + 1h Trends -->
-    <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 16px">
-      <div class="stat-card">
-        <div class="panel-title">实时速率</div>
-        <div style="display: flex; justify-content: space-between; padding: 6px 0">
-          <span style="color: var(--app-muted)">↓ 下行</span>
-          <strong class="tabular-nums">{{ dlRate }}</strong>
+    <!-- 2. Realtime Rate Standalone Card (exact original layout) -->
+    <div class="overview-section-card">
+      <div class="panel-title"><span>实时速率</span><span style="font-size: 12px; font-weight: 400; color: var(--ui-text-muted)">{{ dlRate }} ↓ / {{ ulRate }} ↑</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px">
+        <div class="overview-pill-row">
+          <span style="font-size: 13px; color: var(--ui-text-muted)">↓ 下行</span>
+          <strong class="tabular-nums" style="font-size: 17px; color: var(--ui-text-highlighted)">{{ dlRate }}</strong>
         </div>
-        <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--app-border)">
-          <span style="color: var(--app-muted)">↑ 上行</span>
-          <strong class="tabular-nums">{{ ulRate }}</strong>
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; font-size: 12px">
-          <div>累计下行：<strong class="tabular-nums">{{ totalDownload }}</strong></div>
-          <div>累计上行：<strong class="tabular-nums">{{ totalUpload }}</strong></div>
-          <div>CPU 温度：<strong>{{ cpuTemp }}°C</strong></div>
-          <div>运行时间：<strong>{{ uptimeHuman }}</strong></div>
+        <div class="overview-pill-row">
+          <span style="font-size: 13px; color: var(--ui-text-muted)">↑ 上行</span>
+          <strong class="tabular-nums" style="font-size: 17px; color: var(--ui-text-highlighted)">{{ ulRate }}</strong>
         </div>
       </div>
-
-      <div class="stat-card">
-        <div class="panel-title"><span>CPU（1 小时）</span><span class="tabular-nums">{{ cpuPercent.toFixed(1) }}%</span></div>
-        <TrendChart :height="130" :dark="store.darkMode" :option="cpuChartOpt" />
-      </div>
-
-      <div class="stat-card">
-        <div class="panel-title"><span>内存（1 小时）</span><span class="tabular-nums">{{ memPercent.toFixed(0) }}%</span></div>
-        <TrendChart :height="130" :dark="store.darkMode" :option="memChartOpt" />
-      </div>
-
-      <div class="stat-card">
-        <div class="panel-title"><span>温度（1 小时）</span><span class="tabular-nums">{{ cpuTemp }}°C</span></div>
-        <TrendChart :height="130" :dark="store.darkMode" :option="tempChartOpt" />
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px">
+        <div>
+          <div style="font-size: 12px; color: var(--ui-text-muted)">累计下行</div>
+          <div class="tabular-nums" style="font-weight: 600; color: var(--ui-text-highlighted)">{{ totalDownload }}</div>
+        </div>
+        <div>
+          <div style="font-size: 12px; color: var(--ui-text-muted)">累计上行</div>
+          <div class="tabular-nums" style="font-weight: 600; color: var(--ui-text-highlighted)">{{ totalUpload }}</div>
+        </div>
+        <div>
+          <div style="font-size: 12px; color: var(--ui-text-muted)">运行时长</div>
+          <div style="font-weight: 600; color: var(--ui-text-highlighted)">{{ uptimeHuman }}</div>
+        </div>
+        <div>
+          <div style="font-size: 12px; color: var(--ui-text-muted)">CPU 温度</div>
+          <div class="tabular-nums" style="font-weight: 600; color: var(--ui-text-highlighted)">{{ cpuTemp }}°C</div>
+        </div>
       </div>
     </div>
 
-    <!-- Interfaces + Top Clients + Protocols -->
-    <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom: 16px">
-      <div class="stat-card">
+    <!-- 3. 3-Column 1h Trend Charts (exact original layout) -->
+    <div class="overview-3col" style="margin-bottom: 16px">
+      <div class="overview-section-card" style="margin: 0">
         <div class="panel-title">
-          <span>接口状态</span>
-          <a @click="router.push('/network')">查看网络配置 →</a>
+          <span>CPU（1 小时）</span>
+          <span class="tabular-nums" style="font-size: 14px">{{ cpuPercent.toFixed(1) }}%</span>
         </div>
-        <a-empty v-if="interfaceList.length === 0" description="暂无接口数据" />
-        <div v-for="it in interfaceList" :key="it.name" style="padding: 8px 0; border-bottom: 1px solid var(--app-border)">
+        <TrendChart :height="136" :dark="store.darkMode" :option="cpuChartOpt" />
+      </div>
+      <div class="overview-section-card" style="margin: 0">
+        <div class="panel-title">
+          <span>内存（1 小时）</span>
+          <span class="tabular-nums" style="font-size: 14px">{{ memPercent.toFixed(0) }}%</span>
+        </div>
+        <TrendChart :height="136" :dark="store.darkMode" :option="memChartOpt" />
+      </div>
+      <div class="overview-section-card" style="margin: 0">
+        <div class="panel-title">
+          <span>温度（1 小时）</span>
+          <span class="tabular-nums" style="font-size: 14px">{{ cpuTemp }}°C</span>
+        </div>
+        <TrendChart :height="136" :dark="store.darkMode" :option="tempChartOpt" />
+      </div>
+    </div>
+
+    <!-- 4. Interface Status 2x2 Cards (clickable for detail drawer) -->
+    <div class="overview-section-card">
+      <div class="panel-title">
+        <span>接口状态</span>
+        <a class="section-link" @click="router.push('/network')">详情 →</a>
+      </div>
+      <a-empty v-if="interfaceList.length === 0" description="暂无接口数据" />
+      <div v-else class="overview-2col">
+        <div
+          v-for="it in interfaceList"
+          :key="it.name"
+          class="overview-pill-row"
+          style="flex-direction: column; align-items: stretch; gap: 6px; cursor: pointer; transition: border-color 0.15s"
+          @click="openIfaceDrawer(it)"
+        >
           <div style="display: flex; justify-content: space-between; align-items: center">
-            <div>
-              <strong>{{ it.name }}</strong>
-              <a-tag color="blue" style="margin-left: 6px">{{ it.ifaceType || 'LAN' }}</a-tag>
-              <span style="font-size: 12px; color: var(--app-muted)">{{ it.connectType }}</span>
+            <div style="display: flex; align-items: center; gap: 6px">
+              <span style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e" />
+              <strong style="font-size: 14px; color: var(--ui-text-highlighted)">{{ it.name }}</strong>
+              <a-tag :color="it.ifaceType === 'WAN' ? 'blue' : 'green'" style="margin: 0; font-size: 11px">{{ it.ifaceType }}</a-tag>
             </div>
-            <span class="tabular-nums" style="font-size: 12px">↓ {{ it.down }} · ↑ {{ it.up }}</span>
+            <span style="font-size: 12px; color: var(--ui-text-muted)">{{ it.connectType }}</span>
           </div>
-          <div style="font-size: 12px; color: var(--app-muted); margin-top: 2px">{{ it.addr }}</div>
+          <div class="tabular-nums" style="font-size: 12px; color: var(--ui-text-muted)">{{ it.addr }}</div>
+          <div style="display: flex; justify-content: space-between; font-size: 12px" class="tabular-nums">
+            <span style="color: var(--ui-text)">↓ {{ it.down }}</span>
+            <span style="color: var(--ui-text)">↑ {{ it.up }}</span>
+          </div>
         </div>
       </div>
+    </div>
 
-      <div class="stat-card">
+    <!-- 5. Bottom Symmetric 2-Column Cards (Top Clients + Protocols) -->
+    <div class="overview-2col" style="margin-bottom: 16px">
+      <div class="overview-section-card" style="margin: 0">
         <div class="panel-title">
           <span>终端流量 Top</span>
-          <a @click="router.push('/clients')">全部 →</a>
+          <a class="section-link" @click="router.push('/clients')">全部 →</a>
         </div>
         <a-empty v-if="topClients.length === 0" description="暂无在线终端" />
-        <div v-for="c in topClients" :key="c.ip + c.mac" style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--app-border)">
-          <div>
-            <div style="font-weight: 500">{{ c.name }}</div>
-            <div style="font-size: 12px; color: var(--app-muted)">{{ c.ip }}</div>
+        <div
+          v-for="c in topClients"
+          :key="c.ip + c.mac"
+          style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ui-border-card)"
+        >
+          <div style="min-width: 0">
+            <div style="font-weight: 500; font-size: 13px; color: var(--ui-text-highlighted)">{{ c.name }}</div>
+            <div class="tabular-nums" style="font-size: 12px; color: var(--ui-text-muted)">{{ c.ip }}</div>
           </div>
           <div class="tabular-nums" style="font-size: 12px; text-align: right">
             <div>↓ {{ c.down }}</div>
@@ -148,31 +197,57 @@
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="panel-title"><span>协议流量分布</span><span style="font-size: 12px; color: var(--app-muted)">累计</span></div>
+      <div class="overview-section-card" style="margin: 0">
+        <div class="panel-title">
+          <span>协议流量分布</span>
+          <span style="font-size: 12px; font-weight: 400; color: var(--ui-text-muted)">累计</span>
+        </div>
         <a-empty v-if="protocolList.length === 0" description="暂无协议流量" />
-        <div v-for="p in protocolList.slice(0, 6)" :key="p.name" style="margin-bottom: 8px">
-          <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 2px">
-            <span>{{ p.name }}</span>
-            <span class="tabular-nums">{{ p.value }}</span>
+        <div v-for="p in protocolList.slice(0, 6)" :key="p.name" style="margin-bottom: 10px">
+          <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
+            <span style="color: var(--ui-text)">{{ p.name }}</span>
+            <span class="tabular-nums" style="color: var(--ui-text-muted)">{{ p.value }}</span>
           </div>
-          <a-progress :percent="p.pct" :show-info="false" size="small" />
+          <a-progress :percent="p.pct" :show-info="false" size="small" stroke-color="#0066ff" />
         </div>
       </div>
     </div>
 
-    <!-- Recent System Logs -->
-    <div class="stat-card">
+    <!-- 6. Recent System Logs -->
+    <div class="overview-section-card">
       <div class="panel-title">
         <span>最近系统日志</span>
-        <a @click="router.push('/ops?tab=logs')">查看全部 →</a>
+        <a class="section-link" @click="router.push('/ops?tab=logs')">日志 →</a>
       </div>
       <a-empty v-if="recentLogs.length === 0" description="暂无日志" />
-      <div v-for="(lg, i) in recentLogs" :key="i" style="display: flex; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--app-border); font-size: 13px">
-        <span class="tabular-nums" style="color: var(--app-muted); white-space: nowrap">{{ lg.time }}</span>
-        <span>{{ lg.content }}</span>
+      <div
+        v-for="(lg, i) in recentLogs"
+        :key="i"
+        style="display: flex; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--ui-border-card); font-size: 13px"
+      >
+        <span class="tabular-nums" style="color: var(--ui-text-muted); white-space: nowrap">{{ lg.time }}</span>
+        <span style="color: var(--ui-text)">{{ lg.content }}</span>
       </div>
     </div>
+
+    <!-- Interface Detail Drawer -->
+    <a-drawer v-model:open="ifaceDrawerOpen" :title="`接口详情：${selectedIface?.name || ''}`" placement="right" :width="420">
+      <a-descriptions v-if="selectedIface" bordered size="small" :column="1">
+        <a-descriptions-item label="接口名称">{{ selectedIface.name }}</a-descriptions-item>
+        <a-descriptions-item label="接口类型">{{ selectedIface.ifaceType }}</a-descriptions-item>
+        <a-descriptions-item label="连接状态">{{ selectedIface.connectType }}</a-descriptions-item>
+        <a-descriptions-item label="IP / 掩码">{{ selectedIface.addr }}</a-descriptions-item>
+        <a-descriptions-item label="网关">{{ selectedIface.gateway || '—' }}</a-descriptions-item>
+        <a-descriptions-item label="实时下行">{{ selectedIface.down }}</a-descriptions-item>
+        <a-descriptions-item label="实时上行">{{ selectedIface.up }}</a-descriptions-item>
+        <a-descriptions-item label="累计下行">{{ selectedIface.totalDown }}</a-descriptions-item>
+        <a-descriptions-item label="累计上行">{{ selectedIface.totalUp }}</a-descriptions-item>
+        <a-descriptions-item label="连接数">{{ selectedIface.connectNum }}</a-descriptions-item>
+      </a-descriptions>
+      <div style="margin-top: 16px; text-align: right">
+        <a-button type="primary" @click="ifaceDrawerOpen = false; router.push('/network')">前往网络配置</a-button>
+      </div>
+    </a-drawer>
   </div>
 </template>
 
@@ -191,6 +266,8 @@ const router = useRouter()
 const loading = ref(false)
 const checkingHealth = ref(false)
 const overview = ref<any>(null)
+const ifaceDrawerOpen = ref(false)
+const selectedIface = ref<any>(null)
 let timer: number | null = null
 let sse: EventSource | null = null
 
@@ -217,6 +294,11 @@ async function runHealthCheck() {
   }
 }
 
+function openIfaceDrawer(it: any) {
+  selectedIface.value = it
+  ifaceDrawerOpen.value = true
+}
+
 const healthScore = computed(() => Number(overview.value?.health_score?.score ?? -1))
 const healthAbnormal = computed(() => Number(overview.value?.health_score?.abnormal_count ?? 0))
 
@@ -225,7 +307,6 @@ function startPolling() {
   stopSSE()
   if (store.pauseRefresh.valueOf() || !store.activeRouterId) return
 
-  // Cross-network Agent routers stream live snapshots over SSE to avoid extra HTTP polling overhead.
   if (store.activeRouter?.mode === 'agent') {
     const key = localStorage.getItem('ikuai_api_key') || ''
     const qs = key ? `?token=${encodeURIComponent(key)}` : ''
@@ -263,7 +344,13 @@ function stopPolling() {
   }
 }
 
-const sys = computed(() => overview.value?.system || {})
+const sys = computed(() => {
+  const raw = overview.value?.system
+  if (Array.isArray(raw)) return raw[0] || {}
+  if (Array.isArray(raw?.data)) return raw.data[0] || {}
+  if (raw?.data && typeof raw.data === 'object') return raw.data
+  return raw || {}
+})
 
 const cpuPercent = computed(() => {
   const v = Number(sys.value?.cpu?.used ?? sys.value?.cpu_percent ?? 0)
@@ -277,22 +364,35 @@ const cpuFreq = computed(() => {
 const cpuTemp = computed(() => Number(sys.value?.cputemp?.now ?? sys.value?.cpu_temp ?? 0) || '—')
 
 const memPercent = computed(() => {
+  const p = Number(sys.value?.memory?.percent ?? NaN)
+  if (Number.isFinite(p) && p >= 0 && p <= 100) return p
   const v = Number(sys.value?.memory?.used ?? sys.value?.memory_percent ?? 0)
   if (v > 0 && v <= 100) return v
   const total = Number(sys.value?.memory?.total ?? 0)
   const avail = Number(sys.value?.memory?.available ?? 0)
-  if (total > 0) return ((total - avail) / total) * 100
+  if (total > 0 && avail >= 0) return ((total - avail) / total) * 100
   return 0
 })
 const memTotalHuman = computed(() => {
   const t = Number(sys.value?.memory?.total ?? 0)
-  return t > 1024 * 1024 ? formatBytes(t) : t > 0 ? `${t.toFixed(1)} GB` : '—'
+  if (!Number.isFinite(t) || t <= 0) return '—'
+  if (t > 1024 * 1024 * 1024) return formatBytes(t)
+  if (t > 1024 * 1024) return formatBytes(t * 1024)
+  return `${(t / 1024).toFixed(1)} GB`
 })
 const memUsedHuman = computed(() => {
-  const t = Number(sys.value?.memory?.total ?? 0)
-  const a = Number(sys.value?.memory?.available ?? 0)
-  if (t > 0 && a > 0 && t > a) return `${((t - a) / 1024 / 1024 / 1024).toFixed(1)} GB`
-  return `${memPercent.value.toFixed(0)}%`
+  const total = Number(sys.value?.memory?.total ?? 0)
+  const avail = Number(sys.value?.memory?.available ?? 0)
+  const pct = memPercent.value
+  if (total > 0 && total <= 1024 * 1024 && pct > 0) {
+    const usedGB = (total * (pct / 100)) / 1024
+    return `${usedGB.toFixed(1)} GB`
+  }
+  if (total > 0 && avail > 0 && total > avail) {
+    const used = total - avail
+    return used > 1024 * 1024 ? formatBytes(used) : `${used.toFixed(0)} MB`
+  }
+  return `${pct.toFixed(0)}%`
 })
 
 const totalConn = computed(() => Number(sys.value?.connection?.total ?? sys.value?.connect_num ?? 0))
@@ -310,8 +410,12 @@ const totalUpload = computed(() => {
   return u > 1024 * 1024 * 1024 * 10 ? formatBytes(u) : `${u.toFixed(1)} TB`
 })
 const uptimeHuman = computed(() => {
-  const sec = Number(sys.value?.uptime ?? 0)
-  if (sec <= 0) return '—'
+  const raw = sys.value?.uptime
+  if (typeof raw === 'string' && raw.trim() && !/^\d+(\.\d+)?$/.test(raw.trim())) {
+    return raw.trim()
+  }
+  const sec = Number(raw ?? 0)
+  if (!Number.isFinite(sec) || sec <= 0) return '—'
   const days = Math.floor(sec / 86400)
   const hrs = Math.floor((sec % 86400) / 3600)
   const mins = Math.floor((sec % 3600) / 60)
@@ -328,14 +432,22 @@ const clientsSummary = computed(() => {
 const interfaceList = computed(() => {
   const raw = overview.value?.interfaces
   const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : []
-  return arr.map((x: any) => ({
-    name: x.interface || x.name || '—',
-    ifaceType: String(x.interface || '').toLowerCase().includes('wan') ? 'WAN' : 'LAN',
-    connectType: x.connect_type || x.proto || '已连接',
-    addr: x.addr || x.ip_addr || '—',
-    down: formatRate(x.download_rate ?? x.down ?? 0, true),
-    up: formatRate(x.upload_rate ?? x.up ?? 0, true),
-  }))
+  return arr.map((x: any) => {
+    const key = String(x.type || x.interface || x.name || '').toLowerCase()
+    const isWan = key.includes('wan')
+    return {
+      name: x.interface || x.name || '—',
+      ifaceType: isWan ? 'WAN' : 'LAN',
+      connectType: x.connect_type || x.proto || '已连接',
+      addr: x.addr || x.ip_addr || '—',
+      gateway: x.gateway || '',
+      down: formatRate(x.download_rate ?? x.down ?? 0, true),
+      up: formatRate(x.upload_rate ?? x.up ?? 0, true),
+      totalDown: x.total_down ? formatBytes(x.total_down) : '—',
+      totalUp: x.total_up ? formatBytes(x.total_up) : '—',
+      connectNum: Number(x.connect_num ?? x.connections ?? 0),
+    }
+  })
 })
 
 const topClients = computed(() => {
@@ -356,7 +468,7 @@ const protocolList = computed(() => {
   const max = Math.max(1, ...items.map((i: any) => i.raw))
   return items.map((i: any) => ({
     name: i.name,
-    value: i.raw > 1024 * 1024 ? formatBytes(i.raw) : `${i.raw.toFixed(1)} GB`,
+    value: i.raw > 1024 * 1024 ? formatBytes(i.raw) : i.raw > 1024 ? `${i.raw.toFixed(1)} MB` : `${i.raw.toFixed(0)} KB`,
     pct: Math.max(4, Math.round((i.raw / max) * 100)),
   }))
 })
@@ -372,14 +484,10 @@ const recentLogs = computed(() => {
 
 function extractSeries(raw: any, fallbackVal: number) {
   const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.results) ? raw.results : Array.isArray(raw?.data) ? raw.data : []
-  if (arr.length === 0) {
-    return { x: ['—'], y: [fallbackVal] }
-  }
+  if (arr.length === 0) return { x: ['—'], y: [fallbackVal] }
   const sorted = [...arr].sort((a, b) => Number(a.time || a.timestamp || 0) - Number(b.time || b.timestamp || 0))
   return {
-    x: sorted.map((pt: any) =>
-      pt.time || pt.timestamp ? dayjs.unix(Number(pt.time || pt.timestamp)).format('HH:mm') : ''
-    ),
+    x: sorted.map((pt: any) => (pt.time || pt.timestamp ? dayjs.unix(Number(pt.time || pt.timestamp)).format('HH:mm') : '')),
     y: sorted.map((pt: any) => Number(pt.value ?? pt.used ?? pt.avg ?? 0)),
   }
 }
@@ -387,7 +495,7 @@ function extractSeries(raw: any, fallbackVal: number) {
 function makeLineOpt(raw: any, color: string, fallback: number) {
   const s = extractSeries(raw, fallback)
   return {
-    grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: false },
+    grid: { left: 0, right: 0, top: 6, bottom: 0, containLabel: false },
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', show: false, data: s.x },
     yAxis: { type: 'value', show: false },
@@ -404,13 +512,12 @@ function makeLineOpt(raw: any, color: string, fallback: number) {
   }
 }
 
-const cpuChartOpt = computed(() => makeLineOpt(overview.value?.resources?.cpu, '#1677ff', cpuPercent.value))
-const memChartOpt = computed(() => makeLineOpt(overview.value?.resources?.memory, '#22c55e', memPercent.value))
+const cpuChartOpt = computed(() => makeLineOpt(overview.value?.resources?.cpu, '#2b7fff', cpuPercent.value))
+const memChartOpt = computed(() => makeLineOpt(overview.value?.resources?.memory, '#3b82f6', memPercent.value))
 const tempChartOpt = computed(() => makeLineOpt(overview.value?.resources?.temp, '#f59e0b', Number(cpuTemp.value) || 45))
 
 function formatTime(t: string) {
-  if (!t) return ''
-  return dayjs(t).format('HH:mm:ss')
+  return t ? dayjs(t).format('HH:mm:ss') : ''
 }
 
 watch(
@@ -430,3 +537,26 @@ onBeforeUnmount(() => {
   stopPolling()
 })
 </script>
+
+<style scoped>
+.overview-2col {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.overview-3col {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 960px) {
+  .overview-3col {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .overview-2col {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

@@ -152,9 +152,10 @@ import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('ledger')
+const tab = useTabQuery(['ledger', 'quotas', 'portal'], 'ledger')
 const loading = ref(false)
 const reconciling = ref(false)
 

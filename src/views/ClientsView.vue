@@ -167,9 +167,10 @@ import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { api, formatBytes, formatRate } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('v4_online')
+const tab = useTabQuery(['v4_online', 'v4_offline', 'v6_online', 'v6_offline', 'top', 'auth', 'blocks', 'presence'], 'v4_online')
 const keyword = ref('')
 const loading = ref(false)
 const rows = ref<any[]>([])

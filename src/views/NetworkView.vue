@@ -251,9 +251,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api, formatRate } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
-const tab = ref('interfaces')
+const tab = useTabQuery(['interfaces', 'dns', 'dhcp', 'vlan', 'pppoe', 'nat'], 'interfaces')
 const loading = ref(false)
 
 const sysBasic = ref<any>({})

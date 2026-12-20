@@ -3,7 +3,6 @@
     data-theme="dark"
     style="min-height: 100vh; background: #0b1018; color: #e5e7eb; padding: 24px; display: flex; flex-direction: column"
   >
-  >
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px">
       <div>
         <div style="font-size: 11px; letter-spacing: 2px; color: #60a5fa">IKUAI · READ ONLY WALL</div>
