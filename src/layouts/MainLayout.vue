@@ -27,10 +27,10 @@
                 <a-divider style="margin: 6px 0" />
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 4px">
                   <a-button type="link" size="small" style="padding: 0" @click="router.push('/settings?tab=routers')">
-                    + 管理路由器
+                    路由器清单
                   </a-button>
-                  <a-button type="text" size="small" @click="store.setDarkMode(!store.darkMode)">
-                    <BulbOutlined /> {{ store.darkMode ? '浅色' : '深色' }}
+                  <a-button type="link" size="small" style="padding: 0" @click="router.push('/agents')">
+                    跨网 Agent 配对 →
                   </a-button>
                 </div>
               </div>

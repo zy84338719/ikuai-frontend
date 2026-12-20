@@ -9,30 +9,80 @@
 
     <div class="panel-card">
       <a-tabs v-model:activeKey="tab" @change="onTabChange">
-        <!-- Routers -->
+        <!-- Routers (Direct + Cross-Network Agent Unified View) -->
         <a-tab-pane key="routers" tab="路由器">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px">
-            <h4 style="margin: 0">已添加路由器（{{ store.routers.length }} 台）</h4>
-            <a-button type="primary" size="small" @click="openRouterModal()">添加直连路由器</a-button>
+          <div class="overview-pill-row" style="margin-bottom: 14px; flex-wrap: wrap; gap: 10px">
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px">
+              <span>已接入 <strong>{{ store.routers.length }}</strong> 台路由器</span>
+              <a-tag color="blue" style="margin: 0">直连 HTTP：{{ directRouterCount }}</a-tag>
+              <a-tag color="purple" style="margin: 0">跨网 Agent：{{ agentRouterCount }}（在线 {{ onlineAgentCount }} 台）</a-tag>
+            </div>
+            <a-space>
+              <a-button size="small" @click="refreshRoutersAndAgents">刷新状态</a-button>
+              <a-button size="small" type="primary" @click="openRouterModal()">添加直连路由器</a-button>
+              <a-button size="small" @click="router.push('/agents')">配对跨网 Agent（生成令牌）</a-button>
+            </a-space>
           </div>
-          <a-table :dataSource="store.routers" :columns="routerCols" row-key="name" size="middle" :pagination="false">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'mode'">
-                <a-tag :color="record.mode === 'agent' ? 'purple' : 'blue'">
-                  {{ record.mode === 'agent' ? `跨网 Agent (${record.agent_id || '-'})` : '直连 HTTP' }}
-                </a-tag>
+
+          <div class="flat-table-wrap">
+            <a-table :dataSource="store.routers" :columns="routerCols" row-key="name" size="middle" :pagination="false">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'name'">
+                  <div>
+                    <strong>{{ record.comment || record.name }}</strong>
+                    <span v-if="record.comment" style="margin-left: 6px; font-size: 11px; color: var(--ui-text-muted)">{{ record.name }}</span>
+                  </div>
+                </template>
+                <template v-else-if="column.key === 'mode'">
+                  <template v-if="record.mode === 'agent'">
+                    <a-space :size="4" wrap>
+                      <a-tag color="purple" style="margin: 0">跨网 Agent</a-tag>
+                      <a-tag :color="isAgentOnline(record) ? 'green' : 'default'" style="margin: 0">
+                        {{ isAgentOnline(record) ? '在线' : '离线' }}
+                      </a-tag>
+                      <a-tag v-if="agentMeta(record)?.effective_permission" color="cyan" style="margin: 0">
+                        {{ agentMeta(record)?.effective_permission }}
+                      </a-tag>
+                    </a-space>
+                  </template>
+                  <a-tag v-else color="blue" style="margin: 0">直连 HTTP v4</a-tag>
+                </template>
+                <template v-else-if="column.key === 'address'">
+                  <template v-if="record.mode === 'agent'">
+                    <div>分支 Agent 主动连入</div>
+                    <div style="font-size: 12px; color: var(--ui-text-muted)">
+                      <span v-if="agentMeta(record)?.hostname">节点：{{ agentMeta(record)?.hostname }}</span>
+                      <span v-else>Agent ID：{{ record.agent_id || '—' }}</span>
+                      <span v-if="agentMeta(record)?.version"> · v{{ agentMeta(record)?.version }}</span>
+                    </div>
+                  </template>
+                  <span v-else>{{ record.base_url || '—' }}</span>
+                </template>
+                <template v-else-if="column.key === 'status'">
+                  <a-badge
+                    :status="isRouterOnline(record) ? 'success' : 'default'"
+                    :text="isRouterOnline(record) ? `在线${record.last_latency ? ` (${record.last_latency}ms)` : ''}` : '离线'"
+                  />
+                </template>
+                <template v-else-if="column.key === 'actions'">
+                  <a-space wrap>
+                    <a-button size="small" type="primary" ghost @click="switchAndViewRouter(record.name)">查看概览</a-button>
+                    <a-button v-if="record.mode === 'agent'" size="small" @click="router.push({ path: '/agents', query: { router: record.name } })">
+                      Agent 管控
+                    </a-button>
+                    <a-button size="small" @click="testRouter(record.name)">测试</a-button>
+                    <a-button v-if="record.mode !== 'agent'" size="small" @click="openRouterModal(record)">编辑</a-button>
+                    <a-popconfirm
+                      :title="record.mode === 'agent' ? '确认删除该路由器？如仍在跨网 Agent 中绑定，请前往 Agent 管控执行解绑。' : '确认删除该路由器？'"
+                      @confirm="deleteRouter(record.name)"
+                    >
+                      <a-button size="small" danger>删除</a-button>
+                    </a-popconfirm>
+                  </a-space>
+                </template>
               </template>
-              <template v-else-if="column.key === 'actions'">
-                <a-space>
-                  <a-button size="small" @click="testRouter(record.name)">测试</a-button>
-                  <a-button v-if="record.mode !== 'agent'" size="small" @click="openRouterModal(record)">编辑</a-button>
-                  <a-popconfirm title="确认删除该路由器？" @confirm="deleteRouter(record.name)">
-                    <a-button size="small" danger>删除</a-button>
-                  </a-popconfirm>
-                </a-space>
-              </template>
-            </template>
-          </a-table>
+            </a-table>
+          </div>
         </a-tab-pane>
 
         <!-- LLM -->
@@ -121,8 +171,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
@@ -134,6 +184,7 @@ const router = useRouter()
 const tab = useTabQuery(['routers', 'llm', 'prefs', 'appearance', 'about'], 'routers')
 const routerModal = ref(false)
 const editingName = ref('')
+const agentList = ref<any[]>([])
 
 const routerForm = reactive({
   name: '',
@@ -147,13 +198,52 @@ const llmForm = reactive({ base_url: '', model: '', fallback_models: '', api_key
 const fetchingModels = ref(false)
 const modelOptions = ref<Array<{ value: string }>>([])
 
+const directRouterCount = computed(() => store.routers.filter((r) => r.mode !== 'agent').length)
+const agentRouterCount = computed(() => store.routers.filter((r) => r.mode === 'agent').length)
+const onlineAgentCount = computed(() => agentList.value.filter((a) => a.online).length)
+
+function agentMeta(rec: any) {
+  return agentList.value.find((a) => (rec.agent_id && a.id === rec.agent_id) || a.router_name === rec.name) || null
+}
+
+function isAgentOnline(rec: any) {
+  const m = agentMeta(rec)
+  return m ? Boolean(m.online) : rec.last_status === 'online'
+}
+
+function isRouterOnline(rec: any) {
+  if (rec.mode === 'agent') return isAgentOnline(rec)
+  return rec.last_status === 'online'
+}
+
 const routerCols = [
-  { title: '名称', dataIndex: 'name' },
-  { title: '接入方式', key: 'mode' },
-  { title: '地址', customRender: ({ record }: any) => record.base_url || '由 Agent 主动连入' },
-  { title: '状态', customRender: ({ record }: any) => `${record.last_status || 'unknown'} (${record.last_latency || 0}ms)` },
-  { title: '操作', key: 'actions', width: 190 },
+  { title: '路由器 / 名称', key: 'name' },
+  { title: '接入方式与权限', key: 'mode', width: 240 },
+  { title: '地址 / 节点', key: 'address' },
+  { title: '状态', key: 'status', width: 120 },
+  { title: '操作', key: 'actions', width: 330 },
 ]
+
+function switchAndViewRouter(name: string) {
+  store.setActiveRouter(name)
+  router.push('/')
+}
+
+async function refreshRoutersAndAgents() {
+  const [_, ags, healthRes] = await Promise.all([
+    store.loadRouters(),
+    api.get<any[]>('/api/v1/agents', undefined, true).catch(() => []),
+    api.get<{ health: Array<{ router_id: string; online: boolean; latency: number; status: string }> }>('/api/v1/routers/health', undefined, true).catch(() => null),
+  ])
+  agentList.value = Array.isArray(ags) ? ags : []
+  if (healthRes?.health && Array.isArray(healthRes.health)) {
+    const hMap = new Map(healthRes.health.map((h) => [h.router_id, h]))
+    store.routers = store.routers.map((r) => {
+      const h = hMap.get(r.name)
+      return h ? { ...r, last_status: h.online ? 'online' : h.status, last_latency: h.latency } : r
+    })
+  }
+}
 
 function onTabChange(k: any) {
   router.replace({ path: '/settings', query: { tab: String(k) } })
@@ -198,19 +288,25 @@ async function saveRouter() {
     message.success('已添加路由器')
   }
   routerModal.value = false
-  await store.loadRouters()
+  await refreshRoutersAndAgents()
 }
 
 async function testRouter(name: string) {
   const res = await api.post(`/api/v1/routers/${encodeURIComponent(name)}/test`)
-  if (res?.online) message.success(`${name} 连通正常 (${res.latency || 0}ms)`)
-  else message.warning(`${name} 连通异常：${res?.error || '离线'}`)
+  if (res?.online) {
+    const extra = res.mode === 'agent'
+      ? ` · 有效权限 ${res.effective_permission || res.permission_mode || '-'}`
+      : ` (${res.latency || 0}ms)`
+    message.success(`${name} 连通正常${extra}`)
+  } else {
+    message.warning(`${name} 连通异常：${res?.error || '离线'}`)
+  }
 }
 
 async function deleteRouter(name: string) {
   await api.del(`/api/v1/routers/${encodeURIComponent(name)}`)
   message.success('已删除路由器')
-  await store.loadRouters()
+  await refreshRoutersAndAgents()
 }
 
 async function loadLLM() {
@@ -241,6 +337,6 @@ async function fetchModels() {
 }
 
 onMounted(async () => {
-  await Promise.all([store.loadRouters(), loadLLM()])
+  await Promise.all([refreshRoutersAndAgents(), loadLLM()])
 })
 </script>
