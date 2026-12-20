@@ -7,6 +7,7 @@
       </div>
       <a-space>
         <a-input-search v-model:value="keyword" placeholder="筛选规则" size="small" style="width: 210px" allow-clear />
+        <a-button size="small" @click="router.push('/routing?tab=objects-ip')">对象组管理</a-button>
         <a-button size="small" @click="loadRules">刷新</a-button>
         <a-button type="primary" size="small" @click="openAdd">+ 新增</a-button>
       </a-space>
@@ -84,15 +85,18 @@
             />
           </template>
           <template v-else-if="column.key === 'action'">
-            <a-popconfirm title="确认删除该规则？" @confirm="deleteRule(record.id)">
-              <a-button size="small" type="text" danger>删除</a-button>
-            </a-popconfirm>
+            <a-space :size="4">
+              <a-button size="small" type="text" @click="openEdit(record)">编辑</a-button>
+              <a-popconfirm title="确认删除该规则？" @confirm="deleteRule(record.id)">
+                <a-button size="small" type="text" danger>删除</a-button>
+              </a-popconfirm>
+            </a-space>
           </template>
         </template>
       </a-table>
     </div>
 
-    <a-modal v-model:open="modal" :title="`新增${currentLabel}规则`" @ok="saveRule">
+    <a-modal v-model:open="modal" :title="editingId ? `编辑${currentLabel}规则` : `新增${currentLabel}规则`" @ok="saveRule">
       <a-form layout="vertical">
         <a-form-item label="名称 / 标签" required>
           <a-input v-model:value="form.tagname" placeholder="ASCII 标识，例如 rule_1" />
@@ -148,6 +152,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   ApiOutlined,
@@ -164,10 +169,13 @@ import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
 const store = useAppStore()
+const router = useRouter()
 const keyword = ref('')
 const rows = ref<any[]>([])
 const macMode = ref('0')
 const modal = ref(false)
+const editingId = ref<string | null>(null)
+const editingRaw = ref<any>(null)
 
 const form = reactive({
   tagname: '',
@@ -247,7 +255,7 @@ const cols = computed(() => [
   { title: '目标 / 规则内容', customRender: ({ record }: any) => formatTarget(record) },
   { title: '参数 / 备注', customRender: ({ record }: any) => formatExtra(record) },
   { title: '状态', key: 'enabled', width: 90 },
-  { title: '操作', key: 'action', width: 84 },
+  { title: '操作', key: 'action', width: 120 },
 ])
 
 function formatTarget(r: any) {
@@ -297,6 +305,8 @@ async function onMacModeChange(e: any) {
 }
 
 function openAdd() {
+  editingId.value = null
+  editingRaw.value = null
   form.tagname = ''
   form.target = ''
   form.src_addr = ''
@@ -308,9 +318,43 @@ function openAdd() {
   modal.value = true
 }
 
+function firstCustom(v: any): string {
+  if (!v) return ''
+  if (typeof v === 'string') return v
+  if (Array.isArray(v?.custom)) return v.custom.join(', ')
+  if (typeof v?.custom === 'string') return v.custom
+  return ''
+}
+
+function openEdit(rec: any) {
+  editingId.value = String(rec.id)
+  editingRaw.value = { ...rec }
+  form.tagname = rec.tagname || rec.name || ''
+  form.comment = rec.comment || ''
+  form.src_addr = firstCustom(rec.src_addr)
+  form.src_url = rec.src_url || ''
+  form.dst_url = rec.dst_url || ''
+  form.old_url = rec.old_url || ''
+  form.new_url = rec.new_url || ''
+  form.conn_num = Number(rec.conn_num || 200)
+  form.upload = Number(rec.upload || 5000)
+  form.action = rec.action || 'drop'
+  form.target =
+    rec.mac ||
+    rec.domain ||
+    firstCustom(rec.url) ||
+    firstCustom(rec.keyword) ||
+    firstCustom(rec.target) ||
+    firstCustom(rec.app_proto) ||
+    firstCustom(rec.src_addr) ||
+    ''
+  modal.value = true
+}
+
 async function saveRule() {
   const body: any = {
-    enabled: 'yes',
+    ...(editingRaw.value || {}),
+    enabled: editingRaw.value?.enabled || 'yes',
     tagname: form.tagname,
     comment: form.comment,
   }
@@ -332,9 +376,9 @@ async function saveRule() {
     body.mac = form.target
   } else if (tab.value === 'qos-mac' || tab.value === 'qos-ip') {
     body.target = { custom: form.target, object: [] }
-    body.interface = 'wan1'
+    body.interface = editingRaw.value?.interface || 'wan1'
     body.upload = String(form.upload)
-    body.download = '0'
+    body.download = editingRaw.value?.download || '0'
   } else if (tab.value === 'domain') {
     body.domain = form.target
   } else if (tab.value === 'peerconn') {
@@ -342,16 +386,21 @@ async function saveRule() {
     body.conn_num = String(form.conn_num)
   } else if (tab.value === 'acl') {
     body.action = form.action
-    body.protocol = 'tcp+udp'
-    body.dir = 'forward'
+    body.protocol = editingRaw.value?.protocol || 'tcp+udp'
+    body.dir = editingRaw.value?.dir || 'forward'
     body.src_addr = { custom: form.target, object: [] }
-    body.dst_addr = { custom: '', object: [] }
-    body.dst_port = { custom: '', object: [] }
+    body.dst_addr = editingRaw.value?.dst_addr || { custom: '', object: [] }
+    body.dst_port = editingRaw.value?.dst_port || { custom: '', object: [] }
   } else {
     body.app_proto = { custom: form.target, object: [] }
   }
-  await api.v4Post(store.activeRouterId, currentPath.value, body)
-  message.success('已创建规则')
+  if (editingId.value) {
+    await api.v4Put(store.activeRouterId, `${currentPath.value}/${editingId.value}`, body, store.dryRun)
+    message.success(store.dryRun ? '规则编辑演练完成' : '规则已更新')
+  } else {
+    await api.v4Post(store.activeRouterId, currentPath.value, body, store.dryRun)
+    message.success(store.dryRun ? '规则创建演练完成' : '已创建规则')
+  }
   modal.value = false
   loadRules()
 }

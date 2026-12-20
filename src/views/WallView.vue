@@ -13,7 +13,21 @@
           {{ versionStr }} · 运行 {{ uptimeHuman }}
         </div>
       </div>
-      <div style="display: flex; align-items: center; gap: 16px">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+        <a-select
+          v-if="store.routers.length > 1"
+          :value="store.activeRouterId"
+          size="small"
+          style="width: 180px"
+          @change="onPickWallRouter"
+        >
+          <a-select-option v-for="r in store.routers" :key="r.name" :value="r.name">
+            {{ r.comment || r.name }}
+          </a-select-option>
+        </a-select>
+        <a-button v-if="store.routers.length > 1" size="small" :type="autoRotate ? 'primary' : 'default'" ghost @click="toggleAutoRotate">
+          {{ autoRotate ? '轮播中 (10s)' : '多路由轮播' }}
+        </a-button>
         <div style="text-align: right">
           <div class="tabular-nums" style="font-size: 20px; font-weight: 600">{{ clock }}</div>
           <div style="font-size: 12px; color: #9ca3af">{{ dateStr }}</div>
@@ -96,8 +110,34 @@ const errorMsg = ref('')
 const clock = ref(dayjs().format('HH:mm:ss'))
 const dateStr = ref(dayjs().format('YYYY/MM/DD dddd'))
 const lastUpdated = ref('—')
+const autoRotate = ref(false)
 let pollTimer: number | null = null
 let clockTimer: number | null = null
+let rotateTimer: number | null = null
+
+function onPickWallRouter(name: string) {
+  store.setActiveRouter(name)
+  load()
+}
+
+function toggleAutoRotate() {
+  autoRotate.value = !autoRotate.value
+  if (rotateTimer) {
+    clearInterval(rotateTimer)
+    rotateTimer = null
+  }
+  if (autoRotate.value && store.routers.length > 1) {
+    rotateTimer = window.setInterval(() => {
+      const list = store.routers
+      const idx = list.findIndex((r) => r.name === store.activeRouterId)
+      const next = list[(idx + 1) % list.length]
+      if (next) {
+        store.setActiveRouter(next.name)
+        load()
+      }
+    }, 10000)
+  }
+}
 
 async function load() {
   if (!store.activeRouterId) {
@@ -264,5 +304,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer)
   if (clockTimer) clearInterval(clockTimer)
+  if (rotateTimer) clearInterval(rotateTimer)
 })
 </script>

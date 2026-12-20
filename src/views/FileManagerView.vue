@@ -71,9 +71,7 @@
               <template v-else-if="column.key === 'actions'">
                 <a-space size="small">
                   <a-button size="small" @click="openRaidEdit(record)">备注</a-button>
-                  <a-popconfirm title="确认删除该 RAID 阵列？" @confirm="deleteRaid(record.id)">
-                    <a-button size="small" danger>删除</a-button>
-                  </a-popconfirm>
+                  <a-button size="small" danger @click="openRaidDeleteDrawer(record)">删除</a-button>
                 </a-space>
               </template>
             </template>
@@ -108,6 +106,20 @@
         </a-form-item>
       </a-form>
     </a-modal>
+
+    <RiskConfirmDrawer
+      v-model:open="raidDelModal"
+      :title="`删除 RAID 阵列 · ${raidDelTarget?.name || ''}`"
+      risk-level="high"
+      :target-label="`${raidDelTarget?.name || ''} (${raidDelTarget?.level || 'RAID'})`"
+      :before-text="`成员盘: ${raidDelTarget?.disks || '—'}\n容量: ${formatBytes(raidDelTarget?.size || 0)}`"
+      :after-text="`action: raid_mgmt.del\n阵列将被销毁并解除成员盘绑定`"
+      warning="高风险：删除软件 RAID 阵列将破坏阵列数据且不可恢复。"
+      :confirm-word="raidDelTarget?.name || ''"
+      :loading="submitting"
+      :dry-run-result="raidDelDryResult"
+      @confirm="confirmDeleteRaid"
+    />
   </div>
 </template>
 
@@ -116,6 +128,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import RiskConfirmDrawer from '@/components/RiskConfirmDrawer.vue'
 
 const store = useAppStore()
 const activeTab = ref('files')
@@ -135,6 +148,9 @@ const renameNew = ref('')
 const raidModal = ref(false)
 const raidEditId = ref('')
 const raidComment = ref('')
+const raidDelModal = ref(false)
+const raidDelTarget = ref<any>(null)
+const raidDelDryResult = ref('')
 
 const pathSegments = computed(() => currentPath.value.split('/').filter(Boolean))
 
@@ -299,13 +315,32 @@ async function submitRaidEdit() {
   }
 }
 
-async function deleteRaid(id: any) {
+function openRaidDeleteDrawer(rec: any) {
+  raidDelTarget.value = rec
+  raidDelDryResult.value = ''
+  raidDelModal.value = true
+}
+
+async function confirmDeleteRaid() {
+  if (!raidDelTarget.value) return
+  submitting.value = true
   try {
-    await api.del(`${baseUrl()}/raid/${encodeURIComponent(String(id))}${dryRun.value ? '?dry_run=1' : ''}`, { silent: true })
-    message.success(dryRun.value ? '演练完成' : 'RAID 已删除')
-    if (!dryRun.value) await loadRaids()
+    const res = await api.del(
+      `${baseUrl()}/raid/${encodeURIComponent(String(raidDelTarget.value.id))}`,
+      { silent: true }
+    )
+    if (store.dryRun) {
+      raidDelDryResult.value = JSON.stringify(res, null, 2)
+      message.info('删除 RAID 演练预览完成')
+    } else {
+      message.success('RAID 已删除')
+      raidDelModal.value = false
+      await loadRaids()
+    }
   } catch (e: any) {
     message.error(e?.message || '删除 RAID 失败')
+  } finally {
+    submitting.value = false
   }
 }
 

@@ -61,9 +61,7 @@
             <span v-else>永久</span>
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-popconfirm v-if="record.status === 'active'" title="确认立即解封该 MAC？" @confirm="unblockClient(record.mac)">
-              <a-button size="small">立即解封</a-button>
-            </a-popconfirm>
+            <a-button v-if="record.status === 'active'" size="small" @click="openUnblockDrawer(record)">立即解封</a-button>
           </template>
         </template>
       </a-table>
@@ -105,8 +103,20 @@
             <span class="tabular-nums">{{ formatBytes(record.total_down || record.down_bytes || 0) }}</span>
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-space>
+            <a-space :size="2" wrap>
               <a-button size="small" type="text" @click="openDetail(record)">详情</a-button>
+              <a-button v-if="record.ip_addr" size="small" type="text" @click="quickPingClient(record)">Ping</a-button>
+              <a-popconfirm
+                v-if="tab === 'v4_online' && record.mac && record.ip_addr"
+                title="转为静态 DHCP 绑定？"
+                @confirm="convertStatic(record)"
+              >
+                <a-button size="small" type="text">转静态</a-button>
+              </a-popconfirm>
+              <a-button v-if="record.mac" size="small" type="text" danger @click="openBlockModal(record)">封禁</a-button>
+              <a-tooltip title="询问 AI Copilot">
+                <a-button size="small" type="text" @click="askAIClient(record)">✦</a-button>
+              </a-tooltip>
               <a-popconfirm v-if="tab === 'auth'" title="确认强制下线该认证用户？" @confirm="kickUser(record)">
                 <a-button size="small" type="text" danger>踢出</a-button>
               </a-popconfirm>
@@ -139,21 +149,29 @@
         <a-descriptions-item v-if="detailClient.uptime" label="上线时间">{{ detailClient.uptime }}</a-descriptions-item>
       </a-descriptions>
       <div v-if="detailClient" style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px">
+        <a-button v-if="detailClient.ip_addr" size="small" @click="quickPingClient(detailClient)">Ping 探测</a-button>
         <a-button v-if="tab === 'v4_online' && detailClient.mac && detailClient.ip_addr" size="small" @click="convertStatic(detailClient)">转为静态 DHCP</a-button>
         <a-button v-if="detailClient.mac" size="small" @click="saveToWol(detailClient)">加入 WOL 名录</a-button>
         <a-button v-if="detailClient.mac" size="small" @click="sendWol(detailClient.mac)">发送 WOL 唤醒</a-button>
+        <a-button size="small" @click="store.openCopilotWithPrompt(`分析终端 ${detailClient.comment || detailClient.ip_addr} (${detailClient.ip_addr} / ${detailClient.mac}) 当前流量与连接数是否异常`)">问 AI</a-button>
         <a-button v-if="detailClient.mac" size="small" danger @click="detailOpen = false; openBlockModal(detailClient)">定时断网 / 封禁</a-button>
       </div>
     </a-drawer>
 
-    <!-- Timed Block Modal -->
-    <a-modal v-model:open="blockModal" title="定时断网 / MAC 封禁" @ok="submitBlock">
-      <a-alert
-        type="warning"
-        show-icon
-        message="仅在路由器处于 MAC 黑名单模式下生效；白名单模式下系统会自动阻止以防误放行。"
-        style="margin-bottom: 12px"
-      />
+    <!-- Timed Block RiskConfirmDrawer -->
+    <RiskConfirmDrawer
+      v-model:open="blockModal"
+      title="定时断网 / MAC 封禁审批"
+      risk-level="medium"
+      :target-label="blockForm.client_name || blockForm.mac || '批量 MAC'"
+      :before-text="`状态: 正常联网\n终端: ${blockForm.client_name || '未知'}\nMAC: ${blockForm.mac || '—'}`"
+      :after-text="`动作: MAC 黑名单封禁\n时长: ${blockForm.minutes > 0 ? `${blockForm.minutes} 分钟后自动解封` : '永久封禁'}\n原因: ${blockForm.reason || '管理员手动封禁'}`"
+      warning="仅在路由器处于 MAC 黑名单模式下生效；白名单模式下系统会自动阻止以防误放行。"
+      :confirm-word="blockForm.minutes === 0 && blockForm.mac ? blockForm.mac.split(/[,，\\s]+/)[0] : ''"
+      :loading="actingBlock"
+      :dry-run-result="blockDryResult"
+      @confirm="submitBlock"
+    >
       <a-form layout="vertical">
         <a-form-item label="目标 MAC 地址（支持逗号/空格批量）" required>
           <a-input v-model:value="blockForm.mac" placeholder="aa:bb:cc:dd:ee:ff" />
@@ -170,9 +188,34 @@
           </a-select>
         </a-form-item>
         <a-form-item label="原因备注">
-          <a-input v-model:value="blockForm.reason" placeholder="如：儿童设备晚间断网" />
+          <a-input v-model:value="blockForm.reason" placeholder="如：儿童设备晚间断网 / 异常大流量" />
         </a-form-item>
       </a-form>
+    </RiskConfirmDrawer>
+
+    <!-- Unblock RiskConfirmDrawer -->
+    <RiskConfirmDrawer
+      v-model:open="unblockModal"
+      title="立即解封终端"
+      risk-level="normal"
+      :target-label="unblockTarget?.mac || ''"
+      :before-text="`状态: 封禁中\n原因: ${unblockTarget?.reason || '—'}`"
+      :after-text="`动作: 移出封禁列表\n状态: 立即恢复联网`"
+      :loading="actingBlock"
+      :dry-run-result="unblockDryResult"
+      @confirm="confirmUnblock"
+    />
+
+    <!-- Live Quick-Ping Modal -->
+    <a-modal v-model:open="pingModal" :title="`实时 Ping 探测 · ${pingTargetIp}`" width="560px" :footer="null">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+        <span style="font-size: 12px; color: var(--ui-text-muted)">每 1.2 秒刷新探测输出</span>
+        <a-space size="small">
+          <a-button size="small" type="primary" :loading="pingRunning" @click="startQuickPing">重新探测</a-button>
+          <a-button size="small" @click="stopQuickPing">停止</a-button>
+        </a-space>
+      </div>
+      <pre class="ops-code-block" style="min-height: 180px; max-height: 320px">{{ pingOutput || '正在探测...' }}</pre>
     </a-modal>
 
     <!-- WOL Modal -->
@@ -187,12 +230,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { api, formatBytes, formatRate, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
+import RiskConfirmDrawer from '@/components/RiskConfirmDrawer.vue'
 
 const store = useAppStore()
 
@@ -214,7 +258,17 @@ const detailOpen = ref(false)
 const detailClient = ref<any>(null)
 
 const blockModal = ref(false)
+const actingBlock = ref(false)
+const blockDryResult = ref('')
 const blockForm = reactive({ mac: '', client_name: '', minutes: 120, reason: '' })
+const unblockModal = ref(false)
+const unblockTarget = ref<any>(null)
+const unblockDryResult = ref('')
+const pingModal = ref(false)
+const pingTargetIp = ref('')
+const pingOutput = ref('')
+const pingRunning = ref(false)
+let pingTimer: ReturnType<typeof setInterval> | null = null
 const wolModal = ref(false)
 const wolMac = ref('')
 
@@ -228,7 +282,7 @@ const cols = [
   { title: '下行速率', key: 'down', width: 105 },
   { title: '上行速率', key: 'up', width: 105 },
   { title: '累计下行', key: 'total_down', width: 100 },
-  { title: '操作', key: 'actions', width: 84 },
+  { title: '操作', key: 'actions', width: 210 },
 ]
 
 const blockCols = [
@@ -350,6 +404,7 @@ function openBlockModal(rec?: any) {
   blockForm.client_name = rec ? rec.comment || rec.hostname || rec.ip_addr || '' : ''
   blockForm.minutes = 120
   blockForm.reason = ''
+  blockDryResult.value = ''
   blockModal.value = true
 }
 
@@ -362,24 +417,120 @@ async function submitBlock() {
     message.warning('请输入有效的 MAC 地址')
     return
   }
-  for (const m of macs) {
-    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/clients/block`, {
-      mac: m,
-      client_name: blockForm.client_name,
-      minutes: blockForm.minutes,
-      reason: blockForm.reason,
-    })
+  actingBlock.value = true
+  try {
+    const lastResults: any[] = []
+    for (const m of macs) {
+      const r = await api.post(
+        `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/clients/block`,
+        {
+          mac: m,
+          client_name: blockForm.client_name,
+          minutes: blockForm.minutes,
+          reason: blockForm.reason,
+        },
+        { silent: true }
+      )
+      lastResults.push(r)
+    }
+    if (store.dryRun) {
+      blockDryResult.value = JSON.stringify(lastResults, null, 2)
+      message.info('封禁演练预览完成')
+    } else {
+      message.success(blockForm.minutes > 0 ? `已封禁 ${macs.length} 台终端（${blockForm.minutes} 分钟后自动解封）` : `已永久封禁 ${macs.length} 台终端`)
+      blockModal.value = false
+      loadTab()
+    }
+  } catch (e: any) {
+    message.error(e?.message || '封禁失败')
+  } finally {
+    actingBlock.value = false
   }
-  message.success(blockForm.minutes > 0 ? `已封禁 ${macs.length} 台终端（${blockForm.minutes} 分钟后自动解封）` : `已永久封禁 ${macs.length} 台终端`)
-  blockModal.value = false
-  loadTab()
 }
 
-async function unblockClient(mac: string) {
-  await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/clients/unblock`, { mac })
-  message.success(`已解封 ${mac}`)
-  loadTab()
+function openUnblockDrawer(rec: any) {
+  unblockTarget.value = rec
+  unblockDryResult.value = ''
+  unblockModal.value = true
 }
+
+async function confirmUnblock() {
+  if (!unblockTarget.value?.mac) return
+  actingBlock.value = true
+  try {
+    const r = await api.post(
+      `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/clients/unblock`,
+      { mac: unblockTarget.value.mac },
+      { silent: true }
+    )
+    if (store.dryRun) {
+      unblockDryResult.value = JSON.stringify(r, null, 2)
+      message.info('解封演练预览完成')
+    } else {
+      message.success(`已解封 ${unblockTarget.value.mac}`)
+      unblockModal.value = false
+      loadTab()
+    }
+  } catch (e: any) {
+    message.error(e?.message || '解封失败')
+  } finally {
+    actingBlock.value = false
+  }
+}
+
+function stopQuickPing() {
+  if (pingTimer) {
+    clearInterval(pingTimer)
+    pingTimer = null
+  }
+  pingRunning.value = false
+}
+
+async function pollQuickPing() {
+  try {
+    const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/diagnostics/ping`, undefined, true)
+    const rows = Array.isArray(res?.data) ? res.data : []
+    pingOutput.value = rows[0]?.response || '等待探测响应...'
+    if (rows[0]?.status === 0) stopQuickPing()
+  } catch {}
+}
+
+async function startQuickPing() {
+  if (!pingTargetIp.value) return
+  try {
+    await api.post(
+      `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/diagnostics/ping/start`,
+      { interface: 'auto', host: pingTargetIp.value, proto: 'ipv4', l4proto: 'icmp', count: 6 },
+      { silent: true }
+    )
+    if (store.dryRun) {
+      pingOutput.value = `[演练模式] 已跳过实机 Ping ${pingTargetIp.value}`
+      return
+    }
+    stopQuickPing()
+    pingRunning.value = true
+    pingOutput.value = `正在探测 ${pingTargetIp.value}...`
+    pingTimer = setInterval(pollQuickPing, 1200)
+    pollQuickPing()
+  } catch (e: any) {
+    pingOutput.value = `探测失败：${e?.message || '路由器不可用'}`
+    stopQuickPing()
+  }
+}
+
+function quickPingClient(rec: any) {
+  pingTargetIp.value = rec.ip_addr || rec.ip || ''
+  pingModal.value = true
+  pingOutput.value = ''
+  startQuickPing()
+}
+
+function askAIClient(rec: any) {
+  const label = rec.comment || rec.hostname || rec.termname || rec.ip_addr || rec.mac
+  store.openCopilotWithPrompt(`请帮我排查在线终端 ${label}（IP: ${rec.ip_addr || '—'}, MAC: ${rec.mac || '—'}）当前上下行速率与连接数是否异常`)
+}
+
+onBeforeUnmount(() => stopQuickPing())
 
 function openWolModal() {
   wolMac.value = ''

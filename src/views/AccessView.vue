@@ -5,7 +5,10 @@
         <h1 class="page-title">接入服务</h1>
         <p class="page-desc">VPN 服务与客户端（PPTP / L2TP / OpenVPN / WireGuard）、无线管理与 Portal 认证</p>
       </div>
-      <a-button type="primary" :loading="loading" @click="loadTab">刷新</a-button>
+      <div class="page-actions">
+        <a-button size="small" @click="router.push('/clients?tab=auth')">认证在线终端 →</a-button>
+        <a-button type="primary" size="small" :loading="loading" @click="loadTab">刷新</a-button>
+      </div>
     </div>
 
     <div class="panel-card">
@@ -20,24 +23,35 @@
 
       <!-- VPN Servers & Clients -->
       <template v-if="tab.startsWith('vpn-')">
-        <a-descriptions bordered size="small" :column="2" style="margin-bottom: 16px">
-          <a-descriptions-item label="服务状态">
-            <a-tag :color="serverCfg.enabled === 'yes' || serverCfg.enabled === true ? 'green' : 'default'">
-              {{ serverCfg.enabled === 'yes' || serverCfg.enabled === true ? '已启用' : '未启用' }}
-            </a-tag>
-          </a-descriptions-item>
-          <a-descriptions-item label="端口 / 监听">{{ serverCfg.port || serverCfg.listen_port || '—' }}</a-descriptions-item>
-          <a-descriptions-item label="服务器 IP / 网段">{{ serverCfg.server_ip || serverCfg.subnet || serverCfg.addr_pool || '—' }}</a-descriptions-item>
-          <a-descriptions-item label="DNS">{{ serverCfg.dns1 || '—' }} / {{ serverCfg.dns2 || '—' }}</a-descriptions-item>
-        </a-descriptions>
+        <div class="setting-row" style="margin-bottom: 14px">
+          <div>
+            <div style="font-weight: 600; color: var(--ui-text-highlighted)">
+              {{ tab.replace('vpn-', '').toUpperCase() }} 服务端状态
+              <a-tag :color="isVpnServerEnabled ? 'green' : 'default'" style="margin-left: 6px">
+                {{ isVpnServerEnabled ? '已启用' : '未启用' }}
+              </a-tag>
+            </div>
+            <div class="tabular-nums" style="font-size: 12px; color: var(--ui-text-muted); margin-top: 2px">
+              端口: {{ serverCfg.port || serverCfg.listen_port || '—' }} · 网段: {{ serverCfg.server_ip || serverCfg.subnet || serverCfg.addr_pool || '—' }} · DNS: {{ serverCfg.dns1 || '—' }}
+            </div>
+          </div>
+          <a-switch :checked="isVpnServerEnabled" @change="(v: any) => toggleVpnServer(Boolean(v))" />
+        </div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
-          <h4 style="margin: 0">客户端列表（{{ items.length }}）</h4>
+          <h4 style="margin: 0; color: var(--ui-text-highlighted)">客户端列表（{{ items.length }}）</h4>
           <a-button size="small" type="primary" @click="addModal = true">新增客户端</a-button>
         </div>
         <a-table :dataSource="items" :columns="vpnCols" row-key="id" size="small" :pagination="false">
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'action'">
+            <template v-if="column.key === 'enabled'">
+              <a-switch
+                size="small"
+                :checked="record.enabled !== 'no' && record.enabled !== false"
+                @change="(v: any) => toggleVpnClient(record, Boolean(v))"
+              />
+            </template>
+            <template v-else-if="column.key === 'action'">
               <a-popconfirm title="确认删除？" @confirm="deleteItem(record.id)">
                 <a-button size="small" danger>删除</a-button>
               </a-popconfirm>
@@ -77,12 +91,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { api, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useTabQuery } from '@/composables/useTabQuery'
 
+const router = useRouter()
 const store = useAppStore()
 const tab = useTabQuery(['vpn-pptp', 'vpn-l2tp', 'vpn-openvpn', 'vpn-wg', 'wireless', 'auth'], 'vpn-pptp')
 const loading = ref(false)
@@ -95,13 +111,42 @@ const authAccounts = ref<any[]>([])
 const addModal = ref(false)
 const newClient = reactive({ tagname: '', password: '', comment: '' })
 
+const isVpnServerEnabled = computed(() => Boolean(serverCfg.value?.enabled === 'yes' || serverCfg.value?.enabled === true))
+
 const vpnCols = [
-  { title: 'ID', dataIndex: 'id', width: 70 },
+  { title: 'ID', dataIndex: 'id', width: 65 },
   { title: '名称 / 账号', customRender: ({ record }: any) => record.tagname || record.username || record.name || '—' },
   { title: '分配 IP', customRender: ({ record }: any) => record.ip_addr || record.pwd || '—' },
   { title: '备注', dataIndex: 'comment' },
-  { title: '操作', key: 'action', width: 90 },
+  { title: '启用', key: 'enabled', width: 76 },
+  { title: '操作', key: 'action', width: 84 },
 ]
+
+async function toggleVpnServer(enabled: boolean) {
+  const rid = store.activeRouterId
+  const srvPath = tab.value === 'vpn-wg' ? '/vpn/wireguard' : `/vpn/${tab.value.replace('vpn-', '')}/services`
+  try {
+    if (tab.value === 'vpn-wg' && serverCfg.value?.id) {
+      await api.v4Patch(rid, `${srvPath}/${serverCfg.value.id}`, { enabled: enabled ? 'yes' : 'no' })
+    } else {
+      await api.v4Put(rid, srvPath, { ...serverCfg.value, enabled: enabled ? 'yes' : 'no' }, store.dryRun)
+    }
+    message.success(store.dryRun ? 'VPN 服务端开关演练完成' : (enabled ? '已启用 VPN 服务端' : '已停用 VPN 服务端'))
+    if (!store.dryRun) loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '更新 VPN 服务端状态失败')
+  }
+}
+
+async function toggleVpnClient(rec: any, enabled: boolean) {
+  try {
+    await api.v4Patch(store.activeRouterId, `${clientPath()}/${rec.id}`, { enabled: enabled ? 'yes' : 'no' })
+    message.success(enabled ? '已启用客户端' : '已停用客户端')
+    loadTab()
+  } catch (e: any) {
+    message.error(e?.message || '更新客户端状态失败')
+  }
+}
 
 const genericNameCols = [
   { title: 'ID', dataIndex: 'id', width: 70 },

@@ -71,6 +71,7 @@
           <template v-else-if="column.key === 'action'">
             <a-space>
               <a-button v-if="currentTabObj.refType" size="small" @click="openRefs(record)">引用检查</a-button>
+              <a-button v-else size="small" type="text" @click="openEdit(record)">编辑</a-button>
               <a-popconfirm title="确认删除该条目？" @confirm="deleteRule(record.id)">
                 <a-button size="small" type="text" danger>删除</a-button>
               </a-popconfirm>
@@ -80,8 +81,8 @@
       </a-table>
     </div>
 
-    <!-- Add Modal -->
-    <a-modal v-model:open="modal" :title="`新增${currentLabel}`" @ok="saveRule">
+    <!-- Add / Edit Modal -->
+    <a-modal v-model:open="modal" :title="editingId ? `编辑${currentLabel}` : `新增${currentLabel}`" @ok="saveRule">
       <a-form layout="vertical">
         <a-form-item label="名称 (tagname / 分组名)" required><a-input v-model:value="form.tagname" /></a-form-item>
 
@@ -177,6 +178,8 @@ const router = useRouter()
 const keyword = ref('')
 const rows = ref<any[]>([])
 const modal = ref(false)
+const editingId = ref<string | null>(null)
+const editingRaw = ref<any>(null)
 
 const refModalOpen = ref(false)
 const refLoading = ref(false)
@@ -300,7 +303,7 @@ const cols = computed(() => {
       { title: '网关', customRender: ({ record }: any) => record.gateway || '—' },
       { title: '接口', customRender: ({ record }: any) => record.interface || 'auto' },
       { title: '状态', key: 'enabled', width: 84 },
-      { title: '操作', key: 'action', width: 84 },
+      { title: '操作', key: 'action', width: 120 },
     ]
   }
   return [
@@ -308,7 +311,7 @@ const cols = computed(() => {
     { title: currentTabObj.value.refType ? '对象值列表' : '目标网段 / 匹配规则', customRender: ({ record }: any) => summarizeTarget(record) },
     { title: currentTabObj.value.refType ? '备注' : '网关 / 出口', customRender: ({ record }: any) => currentTabObj.value.refType ? (record.comment || '—') : (record.gateway || record.interface || record.interfaces || '—') },
     { title: currentTabObj.value.refType ? '引用数 / 状态' : '状态', key: 'enabled', width: 105 },
-    { title: '操作', key: 'action', width: 160 },
+    { title: '操作', key: 'action', width: 185 },
   ]
 })
 
@@ -426,6 +429,8 @@ function jumpToRefTab(item: any) {
 }
 
 function openAdd() {
+  editingId.value = null
+  editingRaw.value = null
   form.tagname = ''
   form.dst_addr = ''
   form.src = ''
@@ -435,13 +440,32 @@ function openAdd() {
   modal.value = true
 }
 
+function openEdit(rec: any) {
+  editingId.value = String(rec.id)
+  editingRaw.value = { ...rec }
+  form.tagname = rec.tagname || rec.name || ''
+  form.dst_addr = rec.dst_addr || ''
+  form.netmask = rec.netmask || '255.255.255.0'
+  form.gateway = rec.gateway || '10.10.30.1'
+  form.interface = rec.interface || 'lan1'
+  form.src = typeof rec.src_addr === 'object' ? (rec.src_addr?.custom || '') : (rec.src_addr || rec.domain || '')
+  form.comment = rec.comment || ''
+  modal.value = true
+}
+
 async function saveRule() {
   const rid = store.activeRouterId
   const t = currentTabObj.value
-  let body: any = { enabled: 'yes', tagname: form.tagname, comment: form.comment }
+  let body: any = {
+    ...(editingRaw.value || {}),
+    enabled: editingRaw.value?.enabled || 'yes',
+    tagname: form.tagname,
+    comment: form.comment,
+  }
   if (tab.value === 'static') {
     body = {
-      enabled: 'yes',
+      ...body,
+      enabled: editingRaw.value?.enabled || 'yes',
       tagname: form.tagname,
       dst_addr: form.dst_addr,
       netmask: form.netmask,
@@ -471,6 +495,7 @@ async function saveRule() {
       })
     }
     body = {
+      ...body,
       group_name: form.tagname,
       group_type: t.refType,
       comment: form.comment,
@@ -480,8 +505,13 @@ async function saveRule() {
     body.src_addr = { custom: form.src, object: [] }
     body.interface = form.interface
   }
-  await api.v4Post(rid, t.path, body)
-  message.success('已保存')
+  if (editingId.value) {
+    await api.v4Put(rid, `${t.path}/${editingId.value}`, body, store.dryRun)
+    message.success(store.dryRun ? '路由规则编辑演练完成' : '路由规则已更新')
+  } else {
+    await api.v4Post(rid, t.path, body, store.dryRun)
+    message.success(store.dryRun ? '路由规则创建演练完成' : '已保存')
+  }
   modal.value = false
   loadTab()
 }

@@ -79,7 +79,7 @@
           <a-tag v-if="disk.is_busy" color="warning" style="margin: 0">处理中</a-tag>
           <a-tag v-if="disk.type" style="margin: 0">{{ disk.type.toUpperCase() }}</a-tag>
         </div>
-        <a-button size="small" @click="openPartitionModal(disk)">重新分区</a-button>
+        <a-button size="small" danger @click="openPartitionModal(disk)">重新分区</a-button>
       </div>
 
       <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px">
@@ -107,15 +107,7 @@
               <a-tooltip :title="part.protected ? '系统内置分区（part3/part5）不支持修改业务绑定' : '修改业务用途与挂载名'">
                 <a-button size="small" :disabled="part.protected" @click="openBindModal(part)">绑定</a-button>
               </a-tooltip>
-              <a-popconfirm
-                :title="part.protected ? `确认格式化系统分区 ${part.name}？格式化后需重启路由器！` : `确认格式化分区 ${part.name}？该分区数据将被清空！`"
-                ok-text="确认格式化"
-                ok-type="danger"
-                cancel-text="取消"
-                @confirm="doFormat(part)"
-              >
-                <a-button size="small" danger>格式化</a-button>
-              </a-popconfirm>
+              <a-button size="small" danger @click="openFormatDrawer(part)">格式化</a-button>
             </a-space>
           </div>
 
@@ -174,38 +166,35 @@
       </a-form>
     </a-modal>
 
-    <!-- Re-Partition Disk Modal -->
-    <a-modal
+    <!-- Re-Partition Disk RiskConfirmDrawer -->
+    <RiskConfirmDrawer
       v-model:open="partModal"
-      :title="`重新分区 · ${activeDisk?.disk || ''}`"
-      width="520px"
-      :confirm-loading="submitting"
-      ok-text="执行分区"
-      :ok-button-props="{ danger: true }"
-      @ok="submitPartition"
+      :title="`重新分区磁盘 · ${activeDisk?.disk || ''}`"
+      risk-level="high"
+      :target-label="`${activeDisk?.disk || ''} (${formatBytes(activeDisk?.size || 0)})`"
+      :before-text="`${activeDisk?.partitions?.length || 0} 个现有分区`"
+      :after-text="`${partSizesGb.length} 个新分区 (${partSizesGb.join('GB + ')}GB)`"
+      :warning="activeDisk?.is_system ? '高风险：系统盘最多 4 个分区，执行后可能需要重启路由器生效。' : '高风险：重新分区将清空磁盘原有全部数据，最后一个分区自动占满剩余容量。'"
+      :confirm-word="activeDisk?.disk || ''"
+      :loading="submitting"
+      :dry-run-result="partDryResult"
+      @confirm="submitPartition"
     >
       <div v-if="activeDisk">
-        <a-alert
-          type="error"
-          show-icon
-          style="margin-bottom: 12px"
-          :message="activeDisk.is_system ? '高风险操作：正在对系统盘重新分区' : '高风险操作：重新分区将清空磁盘原有数据'"
-          :description="activeDisk.is_system ? '系统盘最多支持 4 个分区，第 3 个分区将作为系统日志分区，执行完成后可能需要重启路由器生效。' : '普通磁盘最多支持 8 个分区，最后一个分区将自动占用全部剩余容量。'"
-        />
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
-          <span class="tabular-nums">
-            总容量 {{ formatBytes(activeDisk.size) }}（上限 {{ maxParts }} 个分区）
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px">
+          <span class="tabular-nums" style="font-size: 12px; color: var(--ui-text-muted)">
+            分区数上限 {{ maxParts }} 个
           </span>
-          <a-space>
-            <a-button size="small" :disabled="partSizesGb.length >= maxParts" @click="addPartRow">+ 增加分区</a-button>
-            <a-button size="small" :disabled="partSizesGb.length <= 1" @click="removePartRow">减少分区</a-button>
+          <a-space size="small">
+            <a-button size="small" :disabled="partSizesGb.length >= maxParts" @click="addPartRow">+ 增加</a-button>
+            <a-button size="small" :disabled="partSizesGb.length <= 1" @click="removePartRow">减少</a-button>
           </a-space>
         </div>
-        <div v-for="(_, idx) in partSizesGb" :key="idx" style="margin-bottom: 8px">
+        <div v-for="(_, idx) in partSizesGb" :key="idx" style="margin-bottom: 6px">
           <a-form-item
             :label="`分区 ${idx + 1}`"
             style="margin-bottom: 4px"
-            :extra="idx === partSizesGb.length - 1 ? '最后一个分区自动填满剩余磁盘空间（向爱快提交 0 MB）' : ''"
+            :extra="idx === partSizesGb.length - 1 && partSizesGb.length > 1 ? '自动填满剩余空间（提交 0 MB）' : ''"
           >
             <a-input-number
               v-model:value="partSizesGb[idx]"
@@ -217,14 +206,23 @@
             />
           </a-form-item>
         </div>
-        <a-alert
-          v-if="dryRun"
-          type="info"
-          show-icon
-          message="当前处于演练模式（Dry-Run），提交后仅返回预览参数，不会改动磁盘分区。"
-        />
       </div>
-    </a-modal>
+    </RiskConfirmDrawer>
+
+    <!-- Format Partition RiskConfirmDrawer -->
+    <RiskConfirmDrawer
+      v-model:open="formatModal"
+      :title="`格式化分区 · ${formatTarget?.name || ''}`"
+      risk-level="high"
+      :target-label="`${formatTarget?.name || ''} (${formatBytes(formatTarget?.size || 0)})`"
+      :before-text="`FS: ${formatTarget?.fs_type || '未知'}\n用途: ${formatTarget?.purpose_label || '未分配'}\n已用: ${formatBytes(formatTarget?.used_bytes || 0)}`"
+      :after-text="`action: partition_format\n数据将被全部清空并重建文件系统`"
+      :warning="formatTarget?.protected ? '高风险：正在格式化系统内置分区，完成后必须重启路由器！' : '高风险：格式化将清空该分区全部数据且不可撤销。'"
+      :confirm-word="formatTarget?.name || ''"
+      :loading="submitting"
+      :dry-run-result="formatDryResult"
+      @confirm="doFormat"
+    />
   </div>
 </template>
 
@@ -234,6 +232,7 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import RiskConfirmDrawer from '@/components/RiskConfirmDrawer.vue'
 
 const router = useRouter()
 const store = useAppStore()
@@ -276,7 +275,12 @@ const bindForm = ref({ part: '', mt_purpose: 1, mt_name: '' })
 const partModal = ref(false)
 const activeDisk = ref<any>(null)
 const partSizesGb = ref<number[]>([100])
+const partDryResult = ref('')
 const maxParts = computed(() => (activeDisk.value?.is_system ? 4 : 8))
+
+const formatModal = ref(false)
+const formatTarget = ref<any>(null)
+const formatDryResult = ref('')
 
 function disksBase() {
   return `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/disks`
@@ -382,6 +386,7 @@ async function submitBind() {
 
 function openPartitionModal(disk: any) {
   activeDisk.value = disk
+  partDryResult.value = ''
   const totalGb = Math.max(1, Math.floor(Number(disk.size || 0) / 1073741824))
   partSizesGb.value = [totalGb]
   partModal.value = true
@@ -409,15 +414,16 @@ async function submitPartition() {
   submitting.value = true
   try {
     const res = await api.post(
-      `${disksBase()}/partition${dryRun.value ? '?dry_run=1' : ''}`,
+      `${disksBase()}/partition${store.dryRun ? '?dry_run=1' : ''}`,
       {
         disk: activeDisk.value.disk,
         sizes_gb: partSizesGb.value,
       },
       { silent: true }
     )
-    if (dryRun.value) {
-      message.info(`演练预览已生成：${JSON.stringify(res)}`)
+    if (store.dryRun) {
+      partDryResult.value = JSON.stringify(res, null, 2)
+      message.info('演练预览完成（未改动磁盘）')
     } else {
       if (res?.requires_restart) {
         message.warning('系统盘分区指令已下发，处理完成后建议重启路由器')
@@ -434,25 +440,37 @@ async function submitPartition() {
   }
 }
 
-async function doFormat(part: any) {
+function openFormatDrawer(part: any) {
+  formatTarget.value = part
+  formatDryResult.value = ''
+  formatModal.value = true
+}
+
+async function doFormat() {
+  if (!formatTarget.value) return
+  submitting.value = true
   try {
     const res = await api.post(
-      `${disksBase()}/format${dryRun.value ? '?dry_run=1' : ''}`,
-      { part: part.name },
+      `${disksBase()}/format${store.dryRun ? '?dry_run=1' : ''}`,
+      { part: formatTarget.value.name },
       { silent: true }
     )
-    if (dryRun.value) {
-      message.info(`演练预览已生成：${JSON.stringify(res)}`)
+    if (store.dryRun) {
+      formatDryResult.value = JSON.stringify(res, null, 2)
+      message.info('格式化演练预览完成')
     } else {
       if (res?.requires_restart) {
-        message.warning(`系统分区 ${part.name} 格式化指令已下发，完成后需重启路由器`)
+        message.warning(`系统分区 ${formatTarget.value.name} 格式化指令已下发，完成后需重启路由器`)
       } else {
-        message.success(`分区 ${part.name} 格式化指令已下发`)
+        message.success(`分区 ${formatTarget.value.name} 格式化指令已下发`)
       }
+      formatModal.value = false
       await loadDisks(true)
     }
   } catch (e: any) {
     message.error(e?.message || '格式化失败')
+  } finally {
+    submitting.value = false
   }
 }
 
