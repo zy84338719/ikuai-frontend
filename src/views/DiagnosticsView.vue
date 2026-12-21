@@ -200,25 +200,44 @@
         </div>
       </a-tab-pane>
 
-      <!-- 6. App-Protocol Flow Breakdown (monitor_app_flow) -->
+      <!-- 6. App-Protocol Flow Breakdown (monitoring/protocols + monitor_app_flow) -->
       <a-tab-pane key="appflow" tab="协议流量分布">
         <div class="panel-card">
           <div class="panel-title">
-            <span>应用协议累计流量分布 (monitor_app_flow)</span>
+            <span>协议分类累计流量分布 (monitoring/protocols)</span>
             <span class="section-count-badge tabular-nums">总计 {{ formatTotalProtoBytes }}</span>
           </div>
-          <a-empty v-if="appFlowRows.length === 0" description="暂无协议流量统计数据" />
+          <a-empty v-if="protoCategoryRows.length === 0" description="暂无协议分类流量统计数据" />
           <div v-else style="display: flex; flex-direction: column; gap: 10px">
-            <div v-for="row in appFlowRows" :key="row.range" class="setting-row" style="margin: 0">
+            <div v-for="row in protoCategoryRows" :key="row.range" class="setting-row" style="margin: 0">
               <div style="flex: 1; min-width: 0">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 4px">
-                  <strong>{{ row.label }} <span style="font-weight: 400; font-size: 11.5px; color: var(--ui-text-muted)">({{ row.range }})</span></strong>
-                  <span class="tabular-nums">{{ row.human }} · {{ row.pct }}%</span>
+                <div style="display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px">
+                  <strong style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                    {{ row.label }}
+                    <span style="font-weight: 400; font-size: 11.5px; color: var(--ui-text-muted)">({{ row.range }})</span>
+                  </strong>
+                  <span class="tabular-nums" style="flex-shrink: 0">{{ row.human }} · {{ row.pct }}%</span>
                 </div>
                 <a-progress :percent="row.pct" :show-info="false" size="small" />
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="panel-card" style="margin-top: 14px">
+          <div class="panel-title">
+            <span>Top 应用累计流量明细 (monitor_app_flow)</span>
+            <span class="section-count-badge tabular-nums">共 {{ appFlowRows.length }} 项 · 总计 {{ formatTotalAppBytes }}</span>
+          </div>
+          <a-empty v-if="appFlowRows.length === 0" description="暂无应用流量统计数据" />
+          <a-table
+            v-else
+            :dataSource="appFlowRows"
+            :columns="appFlowCols"
+            row-key="_rk"
+            size="small"
+            :pagination="{ pageSize: 20 }"
+          />
         </div>
       </a-tab-pane>
     </a-tabs>
@@ -228,7 +247,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { api } from '@/api/client'
+import { api, formatBytes, formatRate, unwrapList } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 
 const store = useAppStore()
@@ -250,53 +269,81 @@ const iperfForm = ref({ host: '', port: 5201, l4proto: 'udp', time: 10, threads:
 const captureIfaces = ref<string[]>([])
 const captures = ref<any[]>([])
 const multicast = ref<any>({})
-const appFlow = ref<any>({})
+const protoCategories = ref<any[]>([])
+const appFlowApps = ref<any[]>([])
 
-const protoBucketLabels: Record<string, string> = {
-  '1000000:1499999': '即时通讯与社交通信',
-  '1500000:1999999': '网页浏览与基础网络',
-  '2000000:2499999': '在线视频与流媒体',
-  '2500000:2999999': '金融支付与办公协作',
-  '3000000:3499999': 'HTTPS / 加密网页与代理',
-  '3500000:3999999': '文件传输 / 网盘 / 下载',
-  '4000000:4499999': '在线游戏与低延迟交互',
-  '4500000:4999999': '远程运维与加密隧道',
-}
+const appFlowCols = [
+  { title: '应用名称', dataIndex: 'appname', ellipsis: true },
+  { title: '所属分类', dataIndex: 'category', width: 110, ellipsis: true },
+  { title: '连接数', dataIndex: 'conn_cnt', width: 80 },
+  { title: '实时速率', dataIndex: 'rate', width: 155 },
+  { title: '累计下行', dataIndex: 'total_down_human', width: 110 },
+  { title: '累计上行', dataIndex: 'total_up_human', width: 110 },
+  { title: '总流量', dataIndex: 'total_human', width: 110 },
+]
 
-const appFlowRows = computed(() => {
-  const raw = Array.isArray(appFlow.value?.proto1_flow) ? appFlow.value.proto1_flow : []
-  const total = raw.reduce((acc: number, x: any) => acc + Number(x.total || 0), 0)
-  return raw
-    .map((x: any) => {
+const protoNameMap = computed(() => {
+  const m = new Map<string, string>()
+  for (const x of protoCategories.value) {
+    const key = String(x.proto || '')
+    const name = String(x.proto_name || x.appname || '')
+    if (key && name) m.set(key, name)
+  }
+  return m
+})
+
+const protoCategoryRows = computed(() => {
+  const total = protoCategories.value.reduce((acc: number, x: any) => acc + Number(x.total || 0), 0)
+  return protoCategories.value
+    .map((x: any, idx: number) => {
       const bytes = Number(x.total || 0)
-      const range = String(x.proto || '')
+      const range = String(x.proto || x.id || idx)
+      const label = String(x.proto_name || x.appname || `协议段 ${range}`)
       return {
         range,
-        label: protoBucketLabels[range] || `应用协议段 ${range}`,
+        label,
         bytes,
-        human: formatHumanBytes(bytes),
+        human: formatBytes(bytes),
         pct: total > 0 ? Math.round((bytes / total) * 100) : 0,
       }
     })
+    .filter((x: any) => x.bytes > 0)
     .sort((a: any, b: any) => b.bytes - a.bytes)
 })
 
 const formatTotalProtoBytes = computed(() => {
-  const sum = appFlowRows.value.reduce((acc: number, r: any) => acc + Number(r.bytes || 0), 0)
-  return formatHumanBytes(sum)
+  const sum = protoCategoryRows.value.reduce((acc: number, r: any) => acc + Number(r.bytes || 0), 0)
+  return formatBytes(sum)
 })
 
-function formatHumanBytes(b: number) {
-  if (b <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
-  let idx = 0
-  let v = b
-  while (v >= 1024 && idx < units.length - 1) {
-    v /= 1024
-    idx++
-  }
-  return `${v.toFixed(v >= 100 || idx === 0 ? 0 : 2)} ${units[idx]}`
-}
+const appFlowRows = computed(() => {
+  return appFlowApps.value
+    .map((x: any, idx: number) => {
+      const range = String(x.proto1_name || '')
+      const category = protoNameMap.value.get(range) || (range ? `协议段 ${range}` : '—')
+      const totalDown = Number(x.total_down ?? 0)
+      const totalUp = Number(x.total_up ?? 0)
+      const total = Number(x.total ?? (totalDown + totalUp))
+      return {
+        _rk: `${x.appid || ''}_${x.appname || ''}_${idx}`,
+        appid: x.appid,
+        appname: String(x.appname || `应用 #${x.appid || idx + 1}`),
+        category,
+        conn_cnt: Number(x.conn_cnt || 0),
+        rate: `↓ ${formatRate(x.download ?? 0, true)} · ↑ ${formatRate(x.upload ?? 0, true)}`,
+        total_down_human: formatBytes(totalDown),
+        total_up_human: formatBytes(totalUp),
+        total,
+        total_human: formatBytes(total),
+      }
+    })
+    .sort((a: any, b: any) => b.total - a.total)
+})
+
+const formatTotalAppBytes = computed(() => {
+  const sum = appFlowRows.value.reduce((acc: number, r: any) => acc + Number(r.total || 0), 0)
+  return formatBytes(sum)
+})
 
 const igmpCfg = computed(() => multicast.value.igmp_proxy?.data?.[0] || {})
 const igmpEnabled = computed(() => igmpCfg.value.enabled === 'yes')
@@ -565,7 +612,12 @@ async function refreshCurrent() {
     } else if (activeTab.value === 'multicast') {
       await loadMulticast()
     } else if (activeTab.value === 'appflow') {
-      appFlow.value = (await api.get(`${base()}/monitoring/app-flow`, undefined, true)) || {}
+      const [protos, flow] = await Promise.all([
+        api.get(`${base()}/v4/monitoring/protocols`, undefined, true).catch(() => null),
+        api.get(`${base()}/monitoring/app-flow`, { limit: 100 }, true).catch(() => null),
+      ])
+      protoCategories.value = unwrapList(protos)
+      appFlowApps.value = unwrapList(flow)
     }
   } catch (e: any) {
     if (e?.aborted) return
