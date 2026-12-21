@@ -1010,6 +1010,7 @@ async function dnsReplaceAction(id: any, action: 'up' | 'down') {
   }
 }
 
+watch(tab, () => loadTab())
 watch(() => store.activeRouterId, loadTab)
 onMounted(loadTab)
 </script>

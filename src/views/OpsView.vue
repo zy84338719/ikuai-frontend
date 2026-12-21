@@ -681,11 +681,16 @@ const filteredLogs = computed(() => {
   return logs.value.filter((r) => JSON.stringify(r).toLowerCase().includes(kw))
 })
 
+let loadSeq = 0
+
 async function loadTab() {
   const rid = store.activeRouterId
+  if (!rid) return
+  const activeTab = tab.value
+  const seq = ++loadSeq
   loading.value = true
   try {
-    if (tab.value === 'logs' && rid) {
+    if (activeTab === 'logs') {
       const pathMap: Record<string, string> = {
         system: '/log/system',
         arp: '/log/arp',
@@ -699,10 +704,11 @@ async function loadTab() {
         wireless: '/log/wireless',
       }
       const res = await api.v4Get(rid, pathMap[logType.value] || '/log/system', { limit: 100, order: 'desc', order_by: 'id' }, true).catch(() => [])
+      if (seq !== loadSeq) return
       logs.value = unwrapList(res)
         .sort((a: any, b: any) => Number(b.id || 0) - Number(a.id || 0))
         .map((x: any, i: number) => ({ ...x, _k: x.id ?? i }))
-    } else if (tab.value === 'system' && rid) {
+    } else if (activeTab === 'system') {
       const [bc, alg, r, kp, ov] = await Promise.all([
         api.v4Get(rid, '/system/basic/config', undefined, true).catch(() => ({})),
         api.v4Get(rid, '/system/alg', undefined, true).catch(() => ({})),
@@ -710,6 +716,7 @@ async function loadTab() {
         api.v4Get(rid, '/system/kernel-params', undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/overview`, undefined, true).catch(() => ({})),
       ])
+      if (seq !== loadSeq) return
       const liveSys = ov?.system?.sysinfo || (Array.isArray(ov?.system) ? ov.system[0] : ov?.system) || {}
       sysBasic.value = {
         ...(bc || {}),
@@ -720,16 +727,17 @@ async function loadTab() {
       ntp.value = { switch_ntp: bc?.switch_ntp, ntpserver_list: bc?.ntpserver_list }
       remote.value = r || {}
       kernel.value = kp || {}
-    } else if (tab.value === 'services' && rid) {
+    } else if (activeTab === 'services') {
       const [f, s, sn] = await Promise.all([
         api.v4Get(rid, '/advanced-service/ftp-config', undefined, true).catch(() => ({})),
         api.v4Get(rid, '/advanced-service/samba-config', undefined, true).catch(() => ({})),
         api.v4Get(rid, '/advanced-service/snmpd-config', undefined, true).catch(() => ({})),
       ])
+      if (seq !== loadSeq) return
       ftpCfg.value = f || {}
       sambaCfg.value = s || {}
       snmpCfg.value = sn || {}
-    } else if (tab.value === 'backup' && rid) {
+    } else if (activeTab === 'backup') {
       const [bk, upg, wa, cb, ab] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup`, undefined, true).catch(() => []),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/upgrade`, undefined, true).catch(() => ({})),
@@ -737,6 +745,7 @@ async function loadTab() {
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/cloud-binding`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/system/backup-auto`, undefined, true).catch(() => ({})),
       ])
+      if (seq !== loadSeq) return
       backups.value = unwrapList(bk)
       upgradeInfo.value = upg || {}
       webAdmins.value = unwrapList(wa)
@@ -744,35 +753,45 @@ async function loadTab() {
       cloudBinding.value = cbList[0] || null
       const abList = Array.isArray(ab?.data) ? ab.data : Array.isArray(ab) ? ab : []
       autoBackup.value = abList[0] || ab || {}
-    } else if (tab.value === 'toolbox' && rid) {
+    } else if (activeTab === 'toolbox') {
       const [sp, hl, sw] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/speedtest`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/health-score`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/switches`, undefined, true).catch(() => ({})),
       ])
+      if (seq !== loadSeq) return
       speedtestData.value = sp || {}
       healthInfo.value = hl || {}
       switches.value = sw || {}
-    } else if (tab.value === 'hardware' && rid) {
+    } else if (activeTab === 'hardware') {
       const [hw, ev] = await Promise.all([
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/hardware`, undefined, true).catch(() => ({})),
         api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/tools/events`, undefined, true).catch(() => ({})),
       ])
+      if (seq !== loadSeq) return
       hardwareInfo.value = hw || {}
       eventsInfo.value = ev || {}
-    } else if (tab.value === 'schedules' && rid) {
+    } else if (activeTab === 'schedules') {
       const sc = await api.v4Get(rid, '/system/reboot-schedules', undefined, true).catch(() => [])
+      if (seq !== loadSeq) return
       schedules.value = unwrapList(sc)
-    } else if (tab.value === 'sync' && rid) {
-      syncStatus.value = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/sync/status`, undefined, true).catch(() => ({}))
-    } else if (tab.value === 'audit' && rid) {
+    } else if (activeTab === 'sync') {
+      const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/sync/status`, undefined, true).catch(() => ({}))
+      if (seq !== loadSeq) return
+      syncStatus.value = res
+    } else if (activeTab === 'audit') {
       const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/ops/audit`, { limit: 100 }, true).catch(() => [])
+      if (seq !== loadSeq) return
       auditRows.value = Array.isArray(res) ? res : []
-    } else if (tab.value === 'commands' && rid) {
-      commands.value = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/ops/commands`, undefined, true).catch(() => ({ read: [], write: [] }))
+    } else if (activeTab === 'commands') {
+      const res = await api.get(`/api/v1/ikuai/${encodeURIComponent(rid)}/ops/commands`, undefined, true).catch(() => ({ read: [], write: [] }))
+      if (seq !== loadSeq) return
+      commands.value = res
     }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -988,6 +1007,7 @@ async function triggerSync(kind: string) {
   if (!store.dryRun) loadTab()
 }
 
+watch(tab, () => loadTab())
 watch(() => store.activeRouterId, loadTab)
 onMounted(() => loadTab())
 </script>
