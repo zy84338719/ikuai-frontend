@@ -210,11 +210,35 @@
               前往完整排障中心 →
             </a-button>
           </div>
-          <a-space style="margin-bottom: 10px">
+          <a-space style="margin-bottom: 10px" wrap>
             <a-input v-model:value="speedWan" size="small" style="width: 140px" placeholder="wan1,wan2" />
             <a-button type="primary" size="small" :loading="acting === 'speedtest'" @click="runSpeedtest">发起测速</a-button>
           </a-space>
-          <pre class="ops-code-block" style="max-height: 180px">{{ JSON.stringify(speedtestData, null, 2) }}</pre>
+          <div v-if="speedtestIfaces.length > 0" style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px">
+            <a-tag
+              v-for="it in speedtestIfaces"
+              :key="it.interface"
+              :color="speedWan === it.interface ? 'blue' : 'default'"
+              style="cursor: pointer; margin: 0"
+              @click="speedWan = it.interface"
+            >
+              {{ it.interface.toUpperCase() }}{{ it.isp ? ` · ${it.isp}` : '' }}{{ it.ip ? ` (${it.ip})` : '' }}
+            </a-tag>
+          </div>
+          <div v-if="speedtestRecent.length > 0" style="display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto">
+            <div
+              v-for="(r, i) in speedtestRecent.slice(0, 5)"
+              :key="i"
+              class="setting-row"
+              style="margin: 0; font-size: 12px"
+            >
+              <span>{{ r.interface || r.name || 'WAN' }}</span>
+              <span class="tabular-nums">↓ {{ r.download || r.down || '—' }} · ↑ {{ r.upload || r.up || '—' }}</span>
+            </div>
+          </div>
+          <div v-else class="kpi-hint" style="margin-top: 4px">
+            暂无近期测速记录，点击「发起测速」或前往完整排障中心查看进度与曲线
+          </div>
         </div>
 
         <div class="panel-card" style="margin: 0">
@@ -558,6 +582,17 @@ const switches = ref<any>({ upnp_enabled: false, arp_filter_enabled: false, stre
 const hardwareInfo = ref<any>({})
 const eventsInfo = ref<any>({})
 
+const speedtestIfaces = computed(() => {
+  const list = speedtestData.value?.interfaces?.interface
+  return Array.isArray(list) ? list : []
+})
+const speedtestRecent = computed(() => {
+  const list = speedtestData.value?.recent?.recent_data?.data
+    ?? speedtestData.value?.recent?.data
+    ?? speedtestData.value?.recent?.recent_data
+  return Array.isArray(list) ? list : []
+})
+
 const hardwareDisks = computed(() => {
   const d = hardwareInfo.value?.disks
   if (Array.isArray(d)) return d
@@ -896,8 +931,10 @@ async function runSpeedtest() {
   acting.value = 'speedtest'
   try {
     await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/speedtest`, { interface: speedWan.value || 'wan1' })
-    message.success(store.dryRun ? '测速演练完成' : '测速已发起')
+    message.success(store.dryRun ? '测速演练完成' : '测速已发起，可前往排障中心查看进度')
     if (!store.dryRun) setTimeout(loadTab, 2500)
+  } catch (e: any) {
+    if (!e?.aborted) message.error(e?.message || '发起测速失败')
   } finally {
     acting.value = ''
   }
@@ -908,6 +945,8 @@ async function runReconnect() {
   try {
     await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/wan/reconnect`, { interface_id: 1 })
     message.success(store.dryRun ? 'WAN 重拨演练完成' : '已发起 WAN1 重拨')
+  } catch (e: any) {
+    if (!e?.aborted) message.error(e?.message || 'WAN 重拨失败')
   } finally {
     acting.value = ''
   }
@@ -916,8 +955,15 @@ async function runReconnect() {
 async function runSyscheck() {
   acting.value = 'syscheck'
   try {
-    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`)
+    await api.post(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/health-score/run`, undefined, { silent: true })
     message.success(store.dryRun ? '体检演练完成' : '体检已启动')
+  } catch (e: any) {
+    if (e?.aborted) return
+    if (e?.status === 404) {
+      message.warning('当前路由器固件不支持在线体检接口 (HTTP 404)')
+    } else {
+      message.error(e?.message || '发起路由体检失败')
+    }
   } finally {
     acting.value = ''
   }
@@ -929,6 +975,8 @@ async function toggleSwitch(target: string, enabled: boolean) {
     await api.put(`/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/tools/switches`, { target, enabled })
     message.success(store.dryRun ? '开关演练完成' : '开关已更新')
     if (!store.dryRun) loadTab()
+  } catch (e: any) {
+    if (!e?.aborted) message.error(e?.message || '开关更新失败')
   } finally {
     acting.value = ''
   }
