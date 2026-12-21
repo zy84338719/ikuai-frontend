@@ -314,7 +314,7 @@ const onlineCols = computed(() => [
   { title: '下行速率', key: 'down', width: 100 },
   { title: '上行速率', key: 'up', width: 100 },
   { title: '累计下行', key: 'total_down', width: 100 },
-  { title: '操作', key: 'actions', width: tab.value === 'v4_online' ? 210 : 165 },
+  { title: '操作', key: 'actions', width: tab.value === 'v4_online' ? 220 : 190 },
 ])
 
 const offlineCols = [
@@ -604,9 +604,10 @@ async function pollQuickPing() {
 async function startQuickPing() {
   if (!pingTargetIp.value) return
   try {
+    const proto = pingTargetIp.value.includes(':') ? 'ipv6' : 'ipv4'
     await api.post(
       `/api/v1/ikuai/${encodeURIComponent(store.activeRouterId)}/diagnostics/ping/start`,
-      { interface: 'auto', host: pingTargetIp.value, proto: 'ipv4', l4proto: 'icmp', count: 6 },
+      { interface: 'auto', host: pingTargetIp.value, proto, l4proto: 'icmp', count: 6 },
       { silent: true }
     )
     if (store.dryRun) {

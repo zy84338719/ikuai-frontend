@@ -367,6 +367,9 @@ async function pollPing() {
 
 async function startPing() {
   try {
+    if (pingForm.value.host.trim().includes(':')) {
+      pingForm.value.proto = 'ipv6'
+    }
     await api.post(`${base()}/diagnostics/ping/start`, pingForm.value, { silent: true })
     message.success(store.dryRun ? 'Ping 演练预览完成' : 'Ping 已启动')
     if (!store.dryRun) {
