@@ -471,6 +471,10 @@ async function saveIperfServer() {
 }
 
 async function startIperf() {
+  if (!iperfForm.value.host.trim()) {
+    message.warning('请输入服务端目标主机')
+    return
+  }
   try {
     await api.post(`${base()}/diagnostics/iperf/start`, iperfForm.value, { silent: true })
     message.success(store.dryRun ? 'iPerf 演练预览完成' : '吞吐测试已启动')
@@ -543,6 +547,9 @@ async function udpxyAction(id: any, action: string) {
 
 async function refreshCurrent() {
   if (!store.activeRouterId) return
+  if (activeTab.value !== 'ping' && activeTab.value !== 'traceroute' && !runningDiag.value) {
+    stopTimer()
+  }
   loading.value = true
   try {
     if (activeTab.value === 'ping') {

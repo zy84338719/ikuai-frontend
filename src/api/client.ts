@@ -71,6 +71,7 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
 }
 
 function sanitizeErrorMessage(status: number, msg: string): string {
+  if (/circuit breaker is open/i.test(msg)) return '路由器连接暂时熔断保护中，请稍后重试'
   if (!/<\/?(?:html|head|body|title|center|h1|!doctype)\b/i.test(msg)) return msg
   if (status === 404) return '接口不存在或当前路由器固件不支持 (HTTP 404)'
   if (status === 502 || status === 503) return `上游服务暂不可用 (HTTP ${status})`
