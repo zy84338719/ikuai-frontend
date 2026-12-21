@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --registry=https://registry.npmmirror.com
